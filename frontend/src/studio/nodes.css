@@ -85,18 +85,23 @@
   }
   html[data-palette="pearl"] .canvas-node { background: var(--surface-raised); }
   .canvas-node:hover { border-color: var(--line-strong); box-shadow: var(--shadow-3), 0 0 40px -20px rgb(var(--accent-rgb) / 0.6); }
-  /* selection: a living spectrum edge + halo */
-  .canvas-node.is-selected { border-color: transparent; box-shadow: var(--shadow-3), 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 60px -14px rgb(var(--accent-rgb) / 0.65); }
-  .canvas-node.is-selected::before {
-    content: ""; position: absolute; inset: -1.5px; z-index: 5; border-radius: 8px; padding: 1.5px; pointer-events: none;
-    background: var(--spectrum-conic); animation: hero-sweep 4s linear infinite;
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  /* selection: clean hairline accent ring + subtle calm glow */
+  .canvas-node.is-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 16px -4px var(--line-glow), var(--shadow-3);
   }
-  /* developing: a scanline sweeps the card while its generation runs */
+  .canvas-node.is-selected::before {
+    display: none;
+  }
+  /* developing: calm subtle pulse */
   .canvas-node:has(.generation-live-overlay, .generation-live-inline)::after {
     content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit; pointer-events: none; overflow: hidden;
-    background: linear-gradient(180deg, transparent 0%, rgb(var(--accent-rgb) / 0.0) 40%, rgb(var(--accent-rgb) / 0.28) 50%, rgb(var(--accent-rgb) / 0.0) 60%, transparent 100%) 0 0 / 100% 240% no-repeat;
-    animation: develop-scan 2.2s var(--ease-in-out) infinite;
+    border: 1px solid var(--accent);
+    animation: develop-pulse 1.8s var(--ease-in-out) infinite alternate;
+  }
+  @keyframes develop-pulse {
+    from { opacity: 0.3; }
+    to { opacity: 0.8; }
   }
   .canvas-node:has(.generation-live-overlay, .generation-live-inline) { box-shadow: var(--shadow-3), 0 0 0 1px rgb(var(--accent-rgb) / 0.45), 0 0 50px -12px rgb(var(--accent-rgb) / 0.7); }
   @keyframes develop-scan { from { background-position: 0 140%; } to { background-position: 0 -40%; } }
@@ -280,39 +285,46 @@
     visibility: hidden;
   }
   .card-control-bar, .card-control-editor {
-    position: absolute; pointer-events: auto; background: var(--surface-raised);
-    border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-2);
+    position: absolute; pointer-events: auto;
+    background: var(--surface-glass-strong);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, 8px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 20px 48px -12px rgba(0, 0, 0, 0.75);
+    backdrop-filter: var(--glass-blur);
   }
-  .card-control-bar { display: flex; align-items: center; gap: 2px; padding: 2px; }
+  .card-control-bar { display: flex; align-items: center; gap: 3px; padding: 3px; }
   .card-control-bar button {
     display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; gap: 5px;
-    min-width: 0; min-height: 32px; padding: 0 7px; border-radius: 5px;
-    white-space: nowrap; color: var(--text-strong); font-size: 13px; font-weight: 600;
+    min-width: 0; min-height: 28px; padding: 0 8px; border-radius: var(--radius-sm);
+    white-space: nowrap; color: var(--text-strong); font-size: 12.5px; font-weight: 550;
+    background: transparent; border: none; cursor: pointer;
+    transition: all var(--dur-fast);
   }
   .card-control-bar button svg { flex: none; }
   .card-control-bar button:hover, .card-control-bar button[aria-expanded="true"] {
     color: var(--text-strong); background: var(--surface-tint);
   }
   .card-control-bar .card-control-preview { color: var(--accent-strong); }
-  .card-control-editor { display: flex; flex-direction: column; }
+  .card-control-editor { display: flex; flex-direction: column; overflow: hidden; }
   .card-control-editor[hidden] { display: none; }
   .card-editor-heading {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 9px 12px; border-bottom: 1px solid var(--line-soft);
+    padding: 8px 12px; border-bottom: 1px solid var(--line-soft);
+    background: var(--surface-soft);
   }
   .card-editor-heading > div { min-width: 0; }
-  .card-editor-heading h2 { font-size: 15px; line-height: 1.3; }
+  .card-editor-heading h2 { font-size: 13.5px; font-weight: 650; line-height: 1.3; color: var(--text-strong); }
   .card-editor-heading p {
-    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-muted); font-size: 13px;
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-faint); font-size: 12px;
   }
   .card-editor-heading button { flex: none; white-space: nowrap; }
   .card-control-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
   .card-control-body .generation-composer { gap: 8px; padding: 10px 12px 12px; }
   .card-control-body .prompt-editor {
-    min-height: 76px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px;
-    background: var(--surface-sunk); font-family: var(--font-sans); font-size: 15px; line-height: 1.6;
+    min-height: 68px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--surface-sunk); font-family: var(--font-sans); font-size: 13.5px; line-height: 1.6;
   }
-  .card-control-body .prompt-editor:empty::before, .card-control-body .prompt-editor[data-empty="true"]::before { color: var(--text-muted); }
+  .card-control-body .prompt-editor:empty::before, .card-control-body .prompt-editor[data-empty="true"]::before { color: var(--text-faint); }
 
   .dock-lipsync { display: grid; gap: 8px; padding: 14px 16px; }
   .canvas-av-composer { display: grid; }

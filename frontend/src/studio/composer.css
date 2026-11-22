@@ -165,39 +165,40 @@
   .composer-effective-raw summary { font-size: 12px; color: var(--accent-strong); font-weight: 600; }
   .composer-effective-raw pre { margin-top: 8px; max-height: 220px; }
 
-  /* footer: the "常用设置一行排开" row */
-  .generation-footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  /* footer: high-density pro controls */
+  .generation-footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
   .generation-mode-select, .generation-workflow { position: relative; display: inline-flex; align-items: center; }
   .generation-mode-select > svg, .generation-workflow > svg { display: none; }
   .generation-footer .studio-select, .generation-mode-select select, .generation-workflow select {
-    width: auto !important; min-height: 32px !important; height: 32px; padding: 0 28px 0 12px !important; border-radius: var(--radius-pill) !important;
-    font-size: 12.5px !important; background-color: var(--surface-raised); max-width: 210px; text-overflow: ellipsis;
+    width: auto !important; min-height: 28px !important; height: 28px; padding: 0 24px 0 10px !important; border-radius: var(--radius-sm) !important;
+    font-size: 12px !important; background-color: var(--surface-soft); border: 1px solid var(--line); max-width: 200px; text-overflow: ellipsis;
   }
-  .generation-workflow select { padding-left: 24px !important; }
-  .generation-workflow::before { content: ""; position: absolute; left: 11px; top: 50%; z-index: 1; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent-ring); pointer-events: none; }
+  .generation-workflow select { padding-left: 22px !important; }
+  .generation-workflow::before { content: ""; position: absolute; left: 9px; top: 50%; z-index: 1; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--accent); pointer-events: none; }
   .studio-size-toggle, .studio-mention-toggle, .generation-parameters-toggle, .composer-effective-toggle {
-    position: relative; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: var(--radius-pill);
-    border: 1px solid var(--line); background: var(--surface-raised); color: var(--text); font-size: 12.5px; transition: border-color var(--dur), color var(--dur);
+    position: relative; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: var(--radius-sm);
+    border: 1px solid var(--line); background: var(--surface-soft); color: var(--text); font-size: 12px; transition: border-color var(--dur-fast), color var(--dur-fast);
   }
-  .studio-mention-toggle { width: 32px; padding: 0; justify-content: center; }
+  .studio-mention-toggle { width: 28px; padding: 0; justify-content: center; }
   .generation-parameters-toggle { padding: 0 8px; justify-content: center; }
-  .studio-mention-toggle svg { width: 15px; height: 15px; }
+  .studio-mention-toggle svg { width: 14px; height: 14px; }
   :is(.studio-size-toggle, .studio-mention-toggle, .generation-parameters-toggle, .composer-effective-toggle):hover:not(:disabled),
-  :is(.studio-size-toggle, .studio-mention-toggle, .generation-parameters-toggle, .composer-effective-toggle)[aria-expanded="true"] { border-color: var(--accent-ring); color: var(--accent-deep); }
+  :is(.studio-size-toggle, .studio-mention-toggle, .generation-parameters-toggle, .composer-effective-toggle)[aria-expanded="true"] { border-color: var(--accent-ring); color: var(--text-strong); background: var(--surface-tint); }
   .studio-dot { color: var(--text-faint); }
-  .composer-adv-count { position: absolute; right: -4px; top: -4px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent-strong); color: var(--text-on-accent); font: 600 12px/16px var(--font-mono); }
-  .composer-effective-toggle { background: var(--surface-tint); color: var(--text-strong); }
-  .composer-effective-toggle.has-issue { background: var(--state-warn-soft); color: var(--state-warn); }
-  .studio-output-count { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; color: var(--text-faint); }
+  .composer-adv-count { position: absolute; right: -4px; top: -4px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--accent); color: var(--text-on-accent); font: 600 10.5px/14px var(--font-mono); }
+  .composer-effective-toggle { background: var(--surface-soft); color: var(--text-muted); }
+  .composer-effective-toggle.has-issue { background: var(--state-warn-soft); color: var(--state-warn); border-color: var(--state-warn); }
+  .studio-output-count { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; color: var(--text-faint); font-family: var(--font-mono); }
   .generation-submit {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    min-height: 36px; padding: 0 12px; border-radius: 6px; white-space: nowrap;
-    background: var(--accent); color: var(--text-on-accent); font-size: 13px; font-weight: 650;
+    min-height: 28px; padding: 0 14px; border-radius: var(--radius-sm); white-space: nowrap;
+    background: var(--accent); color: var(--text-on-accent); font-size: 12px; font-weight: 600; border: none; cursor: pointer;
+    box-shadow: 0 0 10px -2px var(--line-glow);
     transition: transform var(--dur-fast) var(--ease-out), background var(--dur);
   }
-  .generation-submit:hover:not(:disabled) { background: var(--accent-hover); }
+  .generation-submit:hover:not(:disabled) { background: var(--accent-hover); box-shadow: 0 0 14px var(--line-glow); }
   .generation-submit:active:not(:disabled) { transform: translateY(1px); }
-  .generation-submit:disabled { background: var(--surface-sunk); color: var(--text-muted); }
+  .generation-submit:disabled { background: var(--surface-sunk); color: var(--text-faint); box-shadow: none; cursor: not-allowed; }
 
   /* status / errors / job */
   .generation-notice, .generation-error {

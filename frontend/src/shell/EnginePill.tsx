@@ -40,11 +40,11 @@ export default function EnginePill({ onOpen }: { onOpen: () => void }) {
   const tone = !state ? "idle" : state === "running" || state === "external" ? (busy ? "busy" : "ok") : state === "starting" || state === "stopping" ? "busy" : state === "error" || state === "port_conflict" ? "bad" : "off";
   const host = status?.base_url?.replace(/^https?:\/\//, "") || (status ? `127.0.0.1:${status.port}` : "");
   return (
-    <button className={`engine-pill tone-${tone}`} onClick={onOpen} title="管理本机 ComfyUI 引擎">
-      <span className="orb" aria-hidden="true" />
+    <button className={`engine-pill tone-${tone}`} onClick={onOpen} title="管理本机 ComfyUI 引擎 (点击配置)">
+      <span className="engine-dot" aria-hidden="true" />
       <span className="engine-text">
         <b>ComfyUI</b>
-        <em>{unreachable ? "服务不可达" : state ? labels[state] : "读取中"}{busy && status?.queue ? ` · 引擎内 ${status.queue.running + status.queue.pending}` : ""}</em>
+        <em>{unreachable ? "服务不可达" : state ? labels[state] : "连接中"}{busy && status?.queue ? ` · 排队 ${status.queue.running + status.queue.pending}` : ""}</em>
       </span>
       {host && <small>{host}</small>}
     </button>

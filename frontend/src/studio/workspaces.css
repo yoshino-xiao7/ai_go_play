@@ -5,16 +5,17 @@
   .screenplay-workspace:not(.is-page) { width: min(1280px, calc(100vw - 32px)); height: min(92vh, 960px); max-height: none; }
   .screenplay-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 22px; border-bottom: 1px solid var(--line-soft); }
   .screenplay-project-title { font: 700 18px var(--font-serif); color: var(--text-strong); margin-right: auto; }
-  .screenplay-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--surface-sunk); }
-  .screenplay-tabs button { height: 28px; padding: 0 14px; border-radius: var(--radius-pill); font-size: 12.5px; color: var(--text-muted); }
-  .screenplay-tabs button[aria-selected="true"], .screenplay-tabs button.active { background: var(--surface-raised); color: var(--accent-deep); font-weight: 600; box-shadow: var(--shadow-1); }
+  .screenplay-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--surface-sunk); border: 1px solid var(--line-soft); }
+  .screenplay-tabs button { height: 26px; padding: 0 12px; border-radius: var(--radius-xs); font-size: 12px; color: var(--text-muted); font-weight: 500; }
+  .screenplay-tabs button[aria-selected="true"], .screenplay-tabs button.active { background: var(--surface-raised); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-1); }
   .screenplay-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .screenplay-button, .screenplay-primary {
-    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: var(--radius-pill);
-    border: 1px solid var(--line-strong); background: var(--surface-raised); font-size: 12.5px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--line); background: var(--surface-soft); font-size: 12px; font-weight: 500;
   }
-  .screenplay-button:hover:not(:disabled) { border-color: var(--accent-ring); color: var(--accent-deep); }
-  .screenplay-primary { background: var(--accent); border-color: transparent; color: var(--text-on-accent); font-weight: 600; box-shadow: var(--shadow-accent); }
+  .screenplay-button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-tint); color: var(--text-strong); }
+  .screenplay-primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); font-weight: 600; box-shadow: 0 0 10px -2px var(--line-glow); }
+  .screenplay-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   .screenplay-button:disabled, .screenplay-primary:disabled { opacity: 0.45; }
   .screenplay-content { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
   .screenplay-state, .screenplay-muted { color: var(--text-muted); }
@@ -36,11 +37,11 @@
   .screenplay-episode:hover { background: var(--surface-tint); }
   .screenplay-episode[aria-current="true"], .screenplay-episode.active, .screenplay-episode[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-deep); }
   .screenplay-episode small { color: var(--text-faint); }
-  .screenplay-reader { max-width: 820px; margin: 0 auto; width: 100%; padding: 40px 56px; background: #fffdf8; }
-  html[data-palette="nocturne"] .screenplay-reader { background: var(--surface-raised); }
-  .screenplay-episode-text { font: 15px/2 var(--font-serif); color: var(--text-strong); white-space: pre-wrap; }
-  .screenplay-scene-heading { margin: 22px 0 8px; font: 700 12px var(--font-mono); letter-spacing: 0.1em; color: var(--accent-strong); text-transform: uppercase; }
-  .screenplay-copy { font-size: 12px; color: var(--accent-strong); font-weight: 600; }
+  .screenplay-reader { max-width: 820px; margin: 0 auto; width: 100%; padding: 40px 56px; background: #fffdf8; border: 1px solid var(--line); border-radius: var(--radius-md); }
+  html[data-palette="nocturne"] .screenplay-reader { background: var(--surface-raised); border: 1px solid var(--line); }
+  .screenplay-episode-text { font: 15px/2 var(--font-mono); color: var(--text-strong); white-space: pre-wrap; }
+  .screenplay-scene-heading { margin: 22px 0 8px; font: 700 12.5px var(--font-mono); letter-spacing: 0.12em; color: var(--accent); text-transform: uppercase; }
+  .screenplay-copy { font-size: 12px; color: var(--accent); font-weight: 600; }
 
   /* ---------------------------------------------------------------- timeline */
   .timeline-modal { display: flex; flex-direction: column; overflow: hidden; font-size: var(--text-sm); }

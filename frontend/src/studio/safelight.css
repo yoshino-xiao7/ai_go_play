@@ -11,19 +11,13 @@
 */
 
 /* ---------------------------------------------------------------- shell */
-.ambience, .ambience canvas, .ambience-grain { display: none; }
+.ambience, .ambience canvas, .ambience-grain { display: none !important; }
 body { background: var(--surface-app); }
 .boot-iris { display: none !important; }
-.dock { border-radius: 12px; background: var(--surface-raised); backdrop-filter: none; animation-duration: 240ms; }
-.dock::before { display: none; }
-.dock-logo svg { filter: none; }
-.dock-logo-holes { animation: none; }
-.dock-glider { border-radius: 8px; background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); transition: transform 220ms var(--ease-out), height 180ms var(--ease-out), opacity var(--dur); }
-.dock-btn.is-on svg { filter: none; }
-.topbar, .tray-bar { background: var(--surface-raised); backdrop-filter: none; }
-.engine-pill .orb { background: var(--state-ok); box-shadow: none; animation: none; width: 10px; height: 10px; }
-.engine-pill .orb::after { display: none; }
-.tray.is-live .tray-bar::before { background: var(--accent); background-size: 30% 100%; background-repeat: no-repeat; }
+.studio-sidebar { background: var(--surface-glass-strong); }
+.topbar, .tray-bar { background: var(--surface-glass-strong); }
+.engine-dot { width: 6px; height: 6px; }
+.tray.is-live .tray-bar::before { display: none !important; }
 .tray-thumb-kind, .tray-thumb-kind.k-video, .tray-thumb-kind.k-audio { background: var(--surface-tint); }
 .top-tray.is-live .count { animation: none; }
 

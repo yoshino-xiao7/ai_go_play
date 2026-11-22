@@ -3,53 +3,48 @@
   dialogs, menus, banners, empty and loading states, the StudioSelect popup.
 */
 @layer kit {
-  /* ---------------------------------------------------------------- buttons · Prism */
+  /* ---------------------------------------------------------------- buttons · Studio */
   .ui-button, .button, .btn.primary, .btn.secondary {
     position: relative; isolation: isolate; overflow: hidden;
-    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-    min-height: 36px; padding: 0 17px; border-radius: var(--radius-pill);
-    border: 1px solid transparent; font-size: var(--text-md); font-weight: 650; white-space: nowrap; letter-spacing: 0.01em;
-    color: var(--text-strong); background: var(--surface-raised);
-    transform: translate(var(--mx, 0), var(--my, 0));
-    transition: transform 0.35s var(--ease-out), background-position 0.8s var(--ease-out), background-color var(--dur),
-      border-color var(--dur), box-shadow var(--dur), color var(--dur);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 32px; padding: 0 14px; border-radius: var(--radius-sm);
+    border: 1px solid var(--line); font-size: var(--text-sm); font-weight: 550; white-space: nowrap;
+    color: var(--text); background: var(--surface-soft);
+    cursor: pointer;
+    transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast);
   }
-  /* pointer spotlight: fx.ts writes --px/--py */
-  .ui-button::before, .button::before, .btn.primary::before, .btn.secondary::before {
-    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0;
-    background: radial-gradient(140px circle at var(--px, 50%) var(--py, 50%), rgba(255, 255, 255, 0.22), transparent 65%);
-    transition: opacity var(--dur);
+  .ui-button:hover:not(:disabled), .button:hover:not(:disabled), .btn:hover:not(:disabled) {
+    background: var(--surface-tint); color: var(--text-strong); border-color: var(--line-strong);
   }
-  .ui-button:hover:not(:disabled)::before, .button:hover:not(:disabled)::before, .btn:hover:not(:disabled)::before { opacity: 1; }
-  .ui-button:active:not(:disabled), .button:active:not(:disabled) { transform: translate(var(--mx, 0), var(--my, 0)) scale(0.96); transition-duration: 0.1s; }
-  .ui-button--sm, .button.small { min-height: 30px; padding: 0 12px; font-size: var(--text-sm); }
+  .ui-button:active:not(:disabled), .button:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .ui-button--sm, .button.small { min-height: 26px; padding: 0 10px; font-size: var(--text-xs); }
   .ui-button--primary, .button.primary, .btn.primary {
-    color: var(--text-on-accent); background: var(--spectrum); background-size: 220% 100%; background-position: 0 0;
-    box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.35); text-shadow: 0 1px 8px rgba(40, 0, 60, 0.35);
+    color: var(--text-on-accent); background: var(--accent); border-color: var(--accent);
+    font-weight: 600;
+    box-shadow: 0 0 10px -2px var(--line-glow);
   }
   .ui-button--primary:hover:not(:disabled), .button.primary:hover:not(:disabled), .btn.primary:hover:not(:disabled) {
-    background-position: 100% 0; box-shadow: var(--glow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    background: var(--accent-hover); border-color: var(--accent-hover);
+    box-shadow: 0 0 14px var(--line-glow);
   }
   .ui-button--secondary, .button.secondary, .btn.secondary, .button:not(.primary):not(.danger):not(.ghost) {
-    border-color: var(--line-strong); background: var(--surface-glass); color: var(--text-strong); backdrop-filter: blur(10px);
+    border-color: var(--line); background: var(--surface-soft); color: var(--text);
   }
   .ui-button--secondary:hover:not(:disabled), .button.secondary:hover:not(:disabled),
-  .button:not(.primary):not(.danger):not(.ghost):hover:not(:disabled) { border-color: var(--line-glow); color: var(--text-strong); box-shadow: 0 0 26px -10px rgb(var(--accent-rgb) / 0.7); }
-  .ui-button--ghost, .button.ghost { background: transparent; color: var(--text-muted); }
-  .ui-button--ghost:hover:not(:disabled), .button.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); color: var(--text-strong); }
-  .ui-button--danger, .button.danger { background: var(--state-bad); color: var(--text-on-accent); }
-  .ui-button--danger:hover:not(:disabled), .button.danger:hover:not(:disabled) { box-shadow: 0 0 26px -6px var(--state-bad); }
+  .button:not(.primary):not(.danger):not(.ghost):hover:not(:disabled) {
+    border-color: var(--line-strong); background: var(--surface-tint); color: var(--text-strong);
+  }
+  .ui-button--ghost, .button.ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+  .ui-button--ghost:hover:not(:disabled), .button.ghost:hover:not(:disabled) { background: var(--surface-tint); color: var(--text-strong); }
+  .ui-button--danger, .button.danger { background: var(--state-bad-soft); border-color: var(--state-bad-soft); color: var(--state-bad); font-weight: 600; }
+  .ui-button--danger:hover:not(:disabled), .button.danger:hover:not(:disabled) { background: var(--state-bad); border-color: var(--state-bad); color: #fff; }
   .ui-button:disabled, .button:disabled, .btn:disabled {
-    background: var(--surface-sunk); color: var(--text-faint); border-color: var(--line-soft); box-shadow: none; text-shadow: none; transform: none;
+    background: var(--surface-sunk); color: var(--text-faint); border-color: var(--line-soft); box-shadow: none; cursor: not-allowed; transform: none;
   }
   .ui-button svg, .button svg { flex-shrink: 0; }
-  .hero-cta { min-height: 52px !important; padding: 0 30px !important; font-size: 15.5px !important; }
-  .hero-cta::after {
-    content: ""; position: absolute; inset: -40%; z-index: -2; pointer-events: none;
-    background: conic-gradient(from var(--spin, 0deg), transparent 0 70%, rgba(255, 255, 255, 0.55) 80%, transparent 90%);
-    animation: hero-sweep 3.6s linear infinite; mix-blend-mode: overlay;
-  }
-  @keyframes hero-sweep { to { --spin: 360deg; } }
+  .hero-cta { min-height: 44px !important; padding: 0 24px !important; font-size: 14.5px !important; font-weight: 650 !important; }
 
   /* click ripple: fx.ts appends .fx-ripple */
   .fx-ripple {
