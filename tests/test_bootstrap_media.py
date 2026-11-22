@@ -43,6 +43,33 @@ def test_reuses_verified_system_pair_without_download(tmp_path, monkeypatch, med
     assert not (runtime / 'downloads').exists()
 
 
+def test_cold_launch_reuses_only_a_current_working_environment(tmp_path, monkeypatch, media_setup):
+    core, installer, runtime, _, _ = media_setup
+    for name in ('frontend/dist/index.html', 'frontend/app.ts', '.venv/Scripts/pythonw.exe',
+                 'requirements.lock', 'pyproject.toml'):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    monkeypatch.setattr(core, 'dependencies_ready', lambda python: True)
+    monkeypatch.setattr(core, 'usable_media_binary', lambda path, name, env: path.is_file())
+    for variable in ('MANJU_FFMPEG', 'MANJU_FFPROBE'):
+        monkeypatch.delenv(variable, raising=False)
+    media = {name: str(tmp_path / name) for name in ('ffmpeg', 'ffprobe')}
+    for file in media.values():
+        Path(file).touch()
+    installer.write_json(runtime.parent / 'local-ai-paths.json', media)
+    assert not core.environment_ready(tmp_path)
+    installer.write_json(runtime / 'core-stamp.json', core.source_fingerprints(tmp_path))
+    assert core.environment_ready(tmp_path)
+    for name in ('frontend/app.ts', 'requirements.lock'):
+        path = tmp_path / name
+        path.write_bytes(b'changed')
+        assert not core.environment_ready(tmp_path)
+        path.write_bytes(b'')
+    Path(media['ffprobe']).unlink()
+    assert not core.environment_ready(tmp_path)
+
+
 def test_runtime_reuses_bootstrap_pair_with_no_path_entry(tmp_path, monkeypatch, media_setup):
     _, installer, _, _, _ = media_setup
     media = tmp_path / 'media'

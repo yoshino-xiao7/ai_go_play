@@ -1,3 +1,5 @@
+import base64
+import json
 import os
 import socket
 import subprocess
@@ -10,7 +12,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from manju.store import DomainError
+from conftest import project
+from manju.store import DomainError, now
+from test_generation import generation, submit as submit_comfy
+from test_openai_images import external, finish, submit as submit_openai
 
 
 @pytest.fixture
@@ -77,6 +82,66 @@ def test_busy_work_prevents_shutdown_and_releases_gate(client, owned, kind):
         state.store.maintenance = False
         if kind == 'setup':
             state.setup.jobs.thread = None
+
+
+def test_unknown_openai_request_allows_shutdown_only_after_local_work_ends(client, owned, external, monkeypatch):
+    service, peer = external
+    job = submit_openai(client, project(client)['id'])
+    peer.failure = "timeout"
+    recorded, release = threading.Event(), threading.Event()
+    update = service._update
+
+    def hold_after_recording(job_id, **fields):
+        update(job_id, **fields)
+        if fields.get("status") == "unknown":
+            recorded.set()
+            assert release.wait(timeout=5)
+
+    monkeypatch.setattr(service, "_update", hold_after_recording)
+    service.tick()
+    try:
+        assert recorded.wait(timeout=5)
+        status = client.get('/api/system/shutdown').json()
+        assert status['busy'] == {'生成任务': 1}
+        assert status['awaiting_openai_confirmation'] == 0
+        assert client.post('/api/system/shutdown', json={'confirm': True}).status_code == 409
+    finally:
+        release.set()
+    service.external_jobs[job['id']].result(timeout=5)
+    status = client.get('/api/system/shutdown').json()
+    assert status['busy'] == {} and status['awaiting_openai_confirmation'] == 1
+    before = service.get(job['id'])
+    service.tick()  # No local future or response remains to recover.
+    assert client.post('/api/system/shutdown', json={'confirm': True}).status_code == 202
+    assert before['status'] == 'unknown' and service.get(job['id']) == before
+    assert len(peer.submissions) == 1 and owned == [True]
+
+
+def test_unknown_openai_receipt_blocks_shutdown_until_recovered(client, owned, external):
+    service, peer = external
+    job = submit_openai(client, project(client)['id'])
+    service._update(job['id'], status='unknown', submission_started_at=now())
+    receipt = service._openai_receipt(job['id'])
+    receipt.write_text(json.dumps({'data': [{'b64_json': base64.b64encode(peer.image).decode()}]}), encoding='utf-8')
+    status = client.get('/api/system/shutdown').json()
+    assert status['busy'] == {'生成任务': 1} and status['awaiting_openai_confirmation'] == 0
+    assert client.post('/api/system/shutdown', json={'confirm': True}).status_code == 409
+    assert finish(service, job['id'])['status'] == 'succeeded'
+    # Saving the recovered image enqueues its ordinary preview task.
+    for task in client.get('/api/tasks').json():
+        client.app.state.worker.execute(task)
+    assert client.post('/api/system/shutdown', json={'confirm': True}).status_code == 202
+    assert not peer.submissions and owned == [True]
+
+
+def test_unresolved_comfy_request_still_blocks_shutdown(client, owned, generation):
+    service, peer = generation
+    job = submit_comfy(client, project(client)['id'])
+    service._update(job['id'], status='unknown', submission_started_at=now())
+    status = client.get('/api/system/shutdown').json()
+    assert status['busy'] == {'生成任务': 1} and status['awaiting_openai_confirmation'] == 0
+    assert client.post('/api/system/shutdown', json={'confirm': True}).status_code == 409
+    assert not peer.submissions and not owned
 
 
 def test_managed_comfy_queue_is_never_force_stopped(client, owned, monkeypatch):

@@ -192,9 +192,7 @@
   }
   .stage.is-canvas {
     background: var(--canvas-bg); border: 1px solid var(--line); box-shadow: var(--shadow-3);
-    animation: screen-on 0.9s var(--ease-out) backwards;
   }
-  @keyframes screen-on { from { opacity: 0; transform: scale(0.97); filter: brightness(2) blur(10px); } to { opacity: 1; transform: none; filter: none; } }
   .stage-view { position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; }
   .stage.is-canvas .stage-view { overflow: hidden; }
 

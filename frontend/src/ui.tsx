@@ -119,11 +119,11 @@ export function EmptyState({
   );
 }
 
-export function Loading() {
+export function Loading({ canvas = false }: { canvas?: boolean }) {
   return (
-    <div className="loading">
+    <div className={canvas ? "canvas-loading" : "loading"}>
       <LoaderCircle size={22} className="spin" />
-      <span>正在读取本地资料库</span>
+      <span>{canvas ? "正在打开画布" : "正在读取本地资料库"}</span>
     </div>
   );
 }

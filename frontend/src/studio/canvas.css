@@ -12,19 +12,12 @@
   /* both side sheets open: the view kit folds into a slim vertical bar and the minimap rests */
   .canvas-workspace[data-panel="open"][data-library="open"] { --kit-w: 56px; }
   .canvas-main { position: relative; flex: 1; min-height: 0; display: flex; }
-  /* the light table: the stage paints its own surface so the flashlight can sit under the flow */
   .canvas-stage {
     position: relative; flex: 1; min-width: 0; overflow: hidden;
     background:
       radial-gradient(1200px 700px at 50% -10%, rgba(140, 110, 255, 0.10), transparent 60%),
       radial-gradient(900px 600px at 100% 110%, rgb(var(--accent-rgb) / 0.06), transparent 60%),
       var(--canvas-bg);
-    --canvas-grid-major: rgba(190, 170, 255, 0.05);
-  }
-  html[data-palette="pearl"] .canvas-stage { --canvas-grid-major: rgba(110, 70, 170, 0.07); }
-  .canvas-stage::before {
-    content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-    background: radial-gradient(520px circle at var(--sx, 50%) var(--sy, 40%), rgb(var(--accent-rgb) / 0.11), rgb(var(--accent-rgb) / 0.04) 40%, transparent 70%);
   }
   .canvas-stage .react-flow { --xy-background-color: transparent; position: relative; z-index: 1; }
   /* vignette: a lens, not a frame */
@@ -248,7 +241,7 @@
   .canvas-empty-state p { color: var(--text-muted); }
   .canvas-empty-actions { display: flex; gap: 8px; margin-top: 6px; }
   .canvas-empty-tip { font-size: 12px; color: var(--text-faint); }
-  .canvas-loading { position: absolute; inset: 0; z-index: var(--z-canvas-ui); display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--text-muted); background: var(--canvas-bg); }
+  .canvas-loading { position: absolute; inset: 0; z-index: var(--z-popover); display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--text-muted); background: var(--canvas-bg); }
   .canvas-drop-overlay {
     position: absolute; inset: 0; z-index: var(--z-panel); display: grid; place-content: center; justify-items: center; gap: 10px; pointer-events: none;
     background: rgba(255, 240, 246, 0.72); color: var(--accent-deep); font: 700 18px var(--font-serif); backdrop-filter: blur(4px);

@@ -3,7 +3,7 @@ import { ChevronUp, RefreshCw } from "lucide-react";
 import { api, dateText, mediaUrl } from "../api";
 import type { Task } from "../types";
 import type { GenerationJob } from "../generationTypes";
-import { activeGenerationStates } from "../generationTypes";
+import { inProgressGenerationStates } from "../generationTypes";
 import { EmptyState, Loading } from "../ui";
 import { requestRounds } from "./roundsIntent";
 
@@ -69,7 +69,7 @@ export default function Tray({ open, onToggle, currentProjectId, refresh, notify
       setFailed(true);
     }
   }, []);
-  const active = useMemo(() => (jobs || []).filter(job => activeGenerationStates.has(job.status)).length, [jobs]);
+  const active = useMemo(() => (jobs || []).filter(job => inProgressGenerationStates.has(job.status)).length, [jobs]);
   useEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
 
   useEffect(() => {
@@ -129,7 +129,7 @@ export default function Tray({ open, onToggle, currentProjectId, refresh, notify
                 <span className="tray-thumb">{output && kind !== "audio" ? <img src={mediaUrl(output)} alt="" loading="lazy" /> : <span className={`tray-thumb-kind k-${kind}`} />}</span>
                 <code>{job.id.slice(0, 6)}</code>
                 <span className="tray-state"><i />{state.label}</span>
-                {activeGenerationStates.has(job.status) && typeof job.progress === "number" && <span className="tray-progress" style={{ width: `${Math.round(job.progress * 100)}%` }} />}
+                {inProgressGenerationStates.has(job.status) && typeof job.progress === "number" && <span className="tray-progress" style={{ width: `${Math.round(job.progress * 100)}%` }} />}
               </button>
             );
           })}

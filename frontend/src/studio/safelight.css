@@ -80,7 +80,7 @@ body { background: var(--surface-app); }
 
 /* ---------------------------------------------------------------- canvas */
 .canvas-stage { background: var(--canvas-bg); }
-.canvas-stage::before, .canvas-stage .react-flow::after { display: none; }
+.canvas-stage .react-flow::after { display: none; }
 .canvas-stage.is-drag-over::after { background: none; border: 2px dashed var(--accent); padding: 0; border-radius: 8px; animation: none; -webkit-mask: none; mask: none; }
 .radial-shade { background: rgba(0, 0, 0, 0.18); }
 .radial::after { background: var(--line-strong); animation: sl-fade 160ms var(--ease-out) backwards; }
@@ -93,7 +93,7 @@ body { background: var(--surface-app); }
 .canvas-spine, .viewkit-bar, .canvas-viewkit .react-flow__minimap.canvas-minimap { background: var(--surface-raised); backdrop-filter: none; }
 .spine-btn.is-make:hover:not(:disabled) { background: var(--accent); box-shadow: none; }
 /* nodes: flat cards; selection is a clear accent outline, not a rotating rainbow */
-.canvas-node { background: var(--surface-raised); animation: sl-fade 180ms var(--ease-out) backwards; }
+.canvas-node { background: var(--surface-raised); }
 .canvas-node:hover { box-shadow: var(--shadow-3); }
 .canvas-node.is-selected { border-color: var(--accent); box-shadow: var(--shadow-3), 0 0 0 1px var(--accent); }
 .canvas-node.is-selected::before { display: none; }
@@ -180,9 +180,9 @@ progress::-moz-progress-bar { background: var(--accent); }
 @keyframes sl-from-right { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes sl-from-left { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .modal, .dropdown, .menu-popover, .reel, .canvas-panel, .canvas-library, .canvas-node, .modal-shade.is-page { animation: none !important; }
+  .modal, .dropdown, .menu-popover, .reel, .canvas-panel, .canvas-library, .modal-shade.is-page { animation: none !important; }
 }
-html[data-motion="off"] :is(.modal, .dropdown, .menu-popover, .reel, .canvas-panel, .canvas-library, .canvas-node, .modal-shade.is-page) { animation: none !important; }
+html[data-motion="off"] :is(.modal, .dropdown, .menu-popover, .reel, .canvas-panel, .canvas-library, .modal-shade.is-page) { animation: none !important; }
 
 /* the run dialog takes focus as a whole on open; no outline on the panel itself */
 .canvas-run-panel:focus { outline: none; }

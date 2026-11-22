@@ -63,12 +63,19 @@ export function installFx() {
     }
   };
 
+  const leave = () => { release(tilted, "tilt"); release(magnet, "magnet"); tilted = magnet = null; };
   const move = (event: PointerEvent) => {
     if (event.pointerType === "touch") return;
+    // React Flow handles navigation. The workbench's pointer effects would
+    // invalidate styles across the page on the same frames as the pan.
+    if (event.target instanceof Element && event.target.closest(".react-flow")) {
+      last = null;
+      leave();
+      return;
+    }
     last = event;
     if (!frame) frame = requestAnimationFrame(paint);
   };
-  const leave = () => { release(tilted, "tilt"); release(magnet, "magnet"); tilted = magnet = null; };
 
   const ripple = (event: PointerEvent) => {
     if (event.button !== 0 || motionReduced()) return;
@@ -97,17 +104,29 @@ export function installFx() {
   };
 }
 
-type ViewTransition = { finished: Promise<void>; ready: Promise<void>; updateCallbackDone: Promise<void> };
+type ViewTransition = { finished: Promise<void>; ready: Promise<void>; updateCallbackDone: Promise<void>; skipTransition: () => void };
 type ViewTransitionDocument = Document & { startViewTransition?: (cb: () => void) => ViewTransition };
+let activeRouteTransition: ViewTransition | undefined;
 
 /** Run a DOM-changing callback inside a View Transition when the browser supports it. */
-export function withViewTransition(update: () => void, kind = "route") {
+export function withViewTransition(update: () => void, animate = true) {
   const doc = document as ViewTransitionDocument;
-  if (!doc.startViewTransition || motionReduced() || document.hidden) { update(); return; }
-  document.documentElement.dataset.vt = kind;
+  activeRouteTransition?.skipTransition();
+  activeRouteTransition = undefined;
+  if (!animate || !doc.startViewTransition || motionReduced() || document.hidden) {
+    delete document.documentElement.dataset.vt;
+    update();
+    return;
+  }
+  document.documentElement.dataset.vt = "route";
   const transition = doc.startViewTransition(update);
+  activeRouteTransition = transition;
   // A newer navigation skips this one: the DOM update still applies, only the animation is dropped.
   transition.ready.catch(() => undefined);
   transition.updateCallbackDone.catch(() => undefined);
-  transition.finished.catch(() => undefined).finally(() => { delete document.documentElement.dataset.vt; });
+  transition.finished.catch(() => undefined).finally(() => {
+    if (activeRouteTransition !== transition) return;
+    activeRouteTransition = undefined;
+    delete document.documentElement.dataset.vt;
+  });
 }

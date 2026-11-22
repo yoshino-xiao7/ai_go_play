@@ -53,7 +53,9 @@ export default function Ambience({ calm }: { calm: boolean }) {
 
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas) return;
+    // Safelight hides this surface. A hidden WebGL canvas would still draw
+    // on every animation tick unless we skip initialising the context.
+    if (!canvas?.getClientRects().length) return;
     const gl = canvas.getContext("webgl", { antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: "low-power" });
     if (!gl) { canvas.dataset.failed = "true"; return; }
     const shader = (type: number, source: string) => {

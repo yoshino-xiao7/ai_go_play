@@ -122,6 +122,23 @@ class GenerationService:
             job["progress"] = None
         return job
 
+    def shutdown_counts(self):
+        """Separate local work from sent OpenAI requests awaiting manual confirmation."""
+        marks = ",".join("?" for _ in ACTIVE_STATUSES)
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                f"""SELECT id, CASE WHEN status='unknown' AND submission_started_at<>''
+                        THEN json_extract(request_json, '$.provider') END AS unconfirmed_provider
+                    FROM generation_jobs WHERE status IN ({marks})""", ACTIVE_STATUSES,
+            ).fetchall()
+            awaiting_confirmation = 0
+            for row in rows:
+                if row["unconfirmed_provider"] == "openai":
+                    future = self.external_jobs.get(row["id"])
+                    if (future is None or future.done()) and not self._openai_receipt(row["id"]).exists():
+                        awaiting_confirmation += 1
+            return len(rows) - awaiting_confirmation, awaiting_confirmation
+
     def list(self, project_id=None, limit=100):
         with self.store.lock:
             if project_id:
@@ -396,13 +413,19 @@ class GenerationService:
             for row in rows:
                 if self.stop_event.is_set() or self.store.maintenance:
                     return
-                job = self.get(row["id"])
+                job_id = row["id"]
                 try:
+                    with self.store.lock:
+                        job = self.get(job_id)
+                        # A cloud worker may finish between the poll query and this turn.
+                        # Synchronize its status and future with the shutdown check.
+                        if job["status"] not in ACTIVE_STATUSES:
+                            continue
+                        if job["request"].get("provider") == "openai":
+                            self._tick_openai(job)
+                            continue
                     if job["workflow_id"] == WATERMARK_PROFILE:
                         self._tick_watermark(job)
-                        continue
-                    if job["request"].get("provider") == "openai":
-                        self._tick_openai(job)
                         continue
                     if job["status"] == "pending" or (job["status"] == "submitting" and not job["submission_started_at"]):
                         self._submit(job)
@@ -413,15 +436,15 @@ class GenerationService:
                 except DomainError as error:
                     if error.detail["code"] == "storage_busy":
                         return
-                    self._fail(job["id"], error.detail)
+                    self._fail(job_id, error.detail)
                 except httpx.HTTPError as error:
-                    current = self.get(job["id"])
+                    current = self.get(job_id)
                     if current["prompt_id"] or current["submission_started_at"]:
-                        self._update(job["id"], message="ComfyUI 连接中断，等待恢复后核对原任务。")
+                        self._update(job_id, message="ComfyUI 连接中断，等待恢复后核对原任务。")
                     else:
-                        self._fail(job["id"], {"code": "comfy_connection_error", "message": str(error)})
+                        self._fail(job_id, {"code": "comfy_connection_error", "message": str(error)})
                 except Exception as error:
-                    self._fail(job["id"], {"code": "generation_error", "message": str(error)})
+                    self._fail(job_id, {"code": "generation_error", "message": str(error)})
 
     def _tick_watermark(self, job):
         if self.watermark_job is not None and not self.watermark_job.done():

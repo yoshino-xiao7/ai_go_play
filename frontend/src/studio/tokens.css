@@ -150,7 +150,7 @@ html[data-palette="nocturne"] {
   --focus-ring: 0 0 0 2px var(--surface-app), 0 0 0 4px var(--accent-ring);
 
   --canvas-bg: #0d0d10;
-  --canvas-grid: rgba(255, 255, 255, 0.07);
+  --canvas-grid: rgba(255, 255, 255, 0.24);
   --ambient-opacity: 0;
   color-scheme: dark;
 }
@@ -229,7 +229,7 @@ html[data-palette="pearl"] {
   --focus-ring: 0 0 0 2px var(--surface-raised), 0 0 0 4px var(--accent-ring);
 
   --canvas-bg: #f3f2f5;
-  --canvas-grid: rgba(24, 22, 30, 0.08);
+  --canvas-grid: rgba(24, 22, 30, 0.20);
   --ambient-opacity: 0;
   color-scheme: light;
 }

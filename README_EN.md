@@ -81,7 +81,7 @@ An optional Yike account connects projects to read-only learning canvases and as
 ![Web setup wizard for the local environment, models and first canvas](docs/assets/feature-setup.png)
 
 1. After a release is published, download and extract its ZIP asset. During development, clone the complete repository.
-2. On Windows x64, double-click `start.cmd`. It prepares the environment and opens Web setup.
+2. On Windows x64, double-click `start.cmd`. The first launch prepares the environment and opens Web setup. Later launches open the workbench directly when the local environment is healthy and the dependency manifests and frontend sources are unchanged.
 3. Connect or install ComfyUI, download and import selected model packs, and run the full checksum check. Basic canvas use does not require models.
 4. Complete identity selection and personally review the privacy policy and manual.
 5. Select **退出程序 (Exit application)** and **保存并退出程序 (Save and exit)** to stop the application. Closing the browser alone does not stop its backend.

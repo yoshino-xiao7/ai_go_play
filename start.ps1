@@ -45,6 +45,7 @@ function Open-ExistingPreparation {
 while ($true) {
 $mutex = New-Object System.Threading.Mutex($false, "Local\Manju.Start.$Port")
 $acquired = $false
+$preparing = $false
 try {
     try {
         $acquired = $mutex.WaitOne(0)
@@ -64,18 +65,31 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $workspace 'scripts\bootstrap.ps1'))) {
         throw 'Project files are missing. Download or clone the complete ai-go-play project, then run start.cmd from its root directory.'
     }
-    & (Join-Path $workspace 'scripts\bootstrap.ps1') -Workspace $workspace -NoBrowser:($NoBrowser -or $bootstrapOpened)
-    if (-not $NoBrowser) { $bootstrapOpened = $true }
-    $dependencyCheck = @'
+    $ready = $false
+    $probe = Join-Path $workspace 'scripts\bootstrap_core.py'
+    if ((Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath $probe)) {
+        try {
+            & $python -I -X utf8 $probe --project $workspace --check-ready
+            $ready = $LASTEXITCODE -eq 0
+        } catch {
+            Write-Verbose "The local Python environment needs repair: $_"
+        }
+    }
+    if (-not $ready) {
+        $preparing = $true
+        & (Join-Path $workspace 'scripts\bootstrap.ps1') -Workspace $workspace -NoBrowser:($NoBrowser -or $bootstrapOpened)
+        if (-not $NoBrowser) { $bootstrapOpened = $true }
+        $dependencyCheck = @'
 import sys
 try:
     import manju.cli, fastapi, uvicorn, multipart, PIL, httpx, psutil, websocket
 except ImportError:
     sys.exit(1)
 '@
-    & $python -I -X utf8 -c $dependencyCheck
-    if ($LASTEXITCODE -ne 0) {
-        throw "Dependencies are missing. Run in '$workspace':`n.\.venv\Scripts\python -m pip install -c requirements.lock -e '.[dev]'"
+        & $python -I -X utf8 -c $dependencyCheck
+        if ($LASTEXITCODE -ne 0) {
+            throw "Dependencies are missing. Run in '$workspace':`n.\.venv\Scripts\python -m pip install -c requirements.lock -e '.[dev]'"
+        }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $workspace 'frontend\dist\index.html'))) {
         throw "Frontend build is missing. Run in '$workspace':`nnpm --prefix frontend ci`nnpm --prefix frontend run build"
@@ -181,7 +195,9 @@ except (OSError, ValueError, RuntimeError) as error:
     Write-Host "Storage: $($health.root)"
     Write-Host "Logs: $runtime"
     $bootstrapStatus = Join-Path $workspace '.manju\bootstrap\status.json'
-    [IO.File]::WriteAllText($bootstrapStatus, (@{status='ready';phase='Ready';progress=1;url=$url} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    if ($preparing -or $bootstrapOpened) {
+        [IO.File]::WriteAllText($bootstrapStatus, (@{status='ready';phase='Ready';progress=1;url=$url} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    }
     if (-not $NoBrowser -and -not $bootstrapOpened) { Start-Process $url }
     break
 } catch {
@@ -196,7 +212,7 @@ except (OSError, ValueError, RuntimeError) as error:
         Write-Host "Unable to save the startup error log: $($_.Exception.Message)" -ForegroundColor Red
     }
     $bootstrapStatus = Join-Path $workspace '.manju\bootstrap\status.json'
-    if (Test-Path -LiteralPath (Split-Path -Parent $bootstrapStatus)) {
+    if (($preparing -or $bootstrapOpened) -and (Test-Path -LiteralPath (Split-Path -Parent $bootstrapStatus))) {
         [IO.File]::WriteAllText($bootstrapStatus, (@{status='failed';phase='Startup failed';progress=0;error=$failureMessage} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
     }
     if ($NoBrowser -or -not $bootstrapOpened) { exit 1 }

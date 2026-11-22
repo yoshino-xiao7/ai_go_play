@@ -164,14 +164,15 @@ export type GenerationJob = {
   updated_at: string;
 };
 
-export const activeGenerationStates = new Set([
+export const inProgressGenerationStates = new Set([
   "pending",
   "submitting",
   "queued",
   "running",
   "collecting",
-  "unknown",
 ]);
+// A missing acknowledgement still blocks duplicate submissions on the same card.
+export const activeGenerationStates = new Set([...inProgressGenerationStates, "unknown"]);
 
 export const generationStateLabels: Record<GenerationJob["status"], string> = {
   pending: "等待调度",

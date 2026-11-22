@@ -17,6 +17,7 @@ import { AssetInspector, Library, Projects, StorageSettings, Trash } from "../Pa
 import EnginePill from "./EnginePill";
 import Tray from "./Tray";
 import { flushOpenCanvas, forgetProject, lastProject, rememberProject, sendCanvasCommand } from "./canvasBridge";
+import { useLayer } from "./layers";
 import { ShellSlotsContext } from "./slots";
 
 const Canvas = lazy(() => import("../Canvas"));
@@ -28,13 +29,21 @@ type Notify = (message: string, error?: boolean) => void;
 type UploadItem = { id: string; file: File; progress: number; status: "uploading" | "done" | "failed"; error?: string };
 export type CanvasView = "canvas" | "guide" | "script" | "subjects" | "timeline";
 
+const readRoute = () => location.hash.slice(1) || "/projects";
+
 function useRoute() {
-  const [route, setRoute] = useState(location.hash.slice(1) || "/projects");
+  const [route, setRoute] = useState(readRoute);
   useEffect(() => {
-    // Every route change plays as a View Transition (stage morphs; the dock glider springs on its own).
+    let previous = readRoute();
     const change = () => {
-      const next = location.hash.slice(1) || "/projects";
-      withViewTransition(() => flushSync(() => setRoute(next)));
+      const next = readRoute();
+      // Canvas data and media arrive after navigation. A stage snapshot can
+      // cross-fade a loading frame over the newly loaded canvas.
+      const animate = !previous.startsWith("/canvas/") && !next.startsWith("/canvas/");
+      previous = next;
+      withViewTransition(() => {
+        if (readRoute() === next) flushSync(() => setRoute(next));
+      }, animate);
     };
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
@@ -159,12 +168,7 @@ export default function Studio() {
       .catch(error => { if (active) { setProjectError(error.message); forgetProject(projectId); } });
     return () => { active = false; };
   }, [projectId]);
-  useEffect(() => {
-    if (!moreOpen) return;
-    const outside = (event: MouseEvent) => { if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false); };
-    document.addEventListener("mousedown", outside);
-    return () => document.removeEventListener("mousedown", outside);
-  }, [moreOpen]);
+  useLayer(moreOpen, () => setMoreOpen(false), { ref: moreRef, outside: true });
 
   // ---------------------------------------------------------------- uploads (素材库)
   const uploadOne = async (item: UploadItem) => {
@@ -250,12 +254,12 @@ export default function Studio() {
       <div className="page"><EmptyState icon={<AlertCircle />} title="无法打开项目" description={projectError}
         action={<button className="button secondary" onClick={() => go("/projects")}>返回项目</button>} /></div>
     ) : project?.id === projectId ? (
-      <Suspense fallback={<Loading />}>
+      <Suspense fallback={<Loading canvas />}>
         <Canvas key={projectId} project={project} view={canvasView!} onBack={() => go("/projects")} onProjectChange={setProject}
           onPreview={setPreviewId} assetsRefresh={refresh} onAssetsChange={changed} onOpenComfy={openComfy}
           onOpenTasks={() => setTrayOpen(true)} onCloseView={() => go(`/canvas/${encodeURIComponent(project.id)}`)} />
       </Suspense>
-    ) : <Loading />
+    ) : <Loading canvas />
   ) : section === "assets" ? <Library refresh={refresh} onChanged={changed} onPreview={setPreviewId} notify={notify} uploadFiles={uploadFiles} />
     : section === "workflows" ? <Suspense fallback={<Loading />}><Workflows refresh={refresh} onChanged={changed} onOpenComfy={openComfy} /></Suspense>
     : section === "about" ? <Suspense fallback={<Loading />}><About notify={notify} /></Suspense>

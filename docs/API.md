@@ -24,6 +24,8 @@ Invoke-RestMethod http://127.0.0.1:8780/api/health
 | /api/system/shutdown | 退出预检与显式确认 |
 | /api/events | SSE 变化通知 |
 
+`GET /api/system/shutdown` 的 `busy` 列出正在阻止退出的本地工作。`awaiting_openai_confirmation` 单独统计已提交、响应未知且本机没有执行或结果待保存的 OpenAI 图片请求。这些记录会在重启后保留。旧版服务缺少此字段，客户端仍按该服务返回的 `busy` 判断能否退出。
+
 服务不应直接暴露公网，浏览器跨站请求受来源检查。写入前读取现有文档并遵循 revision / request ID；冲突后处理差异。HTTP 成功不一定表示后台生成完成，应跟踪任务状态。
 
 错误通常含 detail.code、detail.message 及相关字段；调用方按状态和错误码处理，不仅匹配中文文案。上传使用 multipart，素材路径由服务管理。CLI 的非零退出码不能忽略。

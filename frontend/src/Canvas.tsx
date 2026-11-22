@@ -29,6 +29,7 @@ import {
   addEdge,
   reconnectEdge,
   useReactFlow,
+  useKeyPress,
   useStore,
   useNodeConnections,
 } from "@xyflow/react";
@@ -111,7 +112,7 @@ import {
 } from "lucide-react";
 import { api, uploadAsset, mediaUrl } from "./api";
 import type { Asset, AssetVersion, Project } from "./types";
-import { Confirm } from "./ui";
+import { Confirm, Loading } from "./ui";
 import CanvasContextMenu from "./CanvasContextMenu";
 import type { CanvasMenuItem } from "./CanvasContextMenu";
 import { parseClipboardText, readCanvasClipboard } from "./clipboardHelpers";
@@ -261,6 +262,9 @@ type CanvasActions = {
 const Actions = createContext<CanvasActions | null>(null);
 const MediaRevisions = createContext<Record<string, number>>({});
 const initialViewport = { x: 80, y: 70, zoom: 1 };
+// Keep previews mounted across short trips outside the viewport on ordinary canvases.
+const maxUnculledNodes = 200;
+const maxUnculledEdges = 400;
 const assetDragType = "application/x-manju-asset";
 const uid = () => crypto.randomUUID();
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -922,6 +926,8 @@ function CanvasEditor({
   const [dragOver, setDragOver] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [tool, setTool] = useState<"select" | "pan">("select");
+  const spacePan = useKeyPress(covered ? null : "Space", { target: window, actInsideInputWithModifier: false });
+  const panActive = tool === "pan" || spacePan;
   const [showFrames, setShowFrames] = useState(false);
   const [showSubjects, setShowSubjects] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
@@ -998,6 +1004,7 @@ function CanvasEditor({
   const viewportRef = useRef<Viewport>(initialViewport);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const viewportTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pendingViewport = useRef<Viewport | null>(null);
   const revisionRef = useRef(project.revision || 0);
   const dirtyRef = useRef(false);
   const savingRef = useRef(false);
@@ -1019,6 +1026,7 @@ function CanvasEditor({
   const clipboard = useRef<Snapshot | null>(null);
   const ownRequests = useRef(new Set<string>());
   const loadSequence = useRef(0);
+  const canvasOpened = useRef(false);
   const assetLoadSequence = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const importPosition = useRef<{ x: number; y: number } | undefined>(
@@ -1115,17 +1123,32 @@ function CanvasEditor({
     }
   }, [persistDraft]);
 
-  // React Flow owns the live transform. Floating editors catch up after the
-  // gesture, so moving the camera doesn't rerender the entire workbench.
+  const persistViewport = useCallback(() => {
+    const viewport = pendingViewport.current;
+    if (!viewport) return;
+    pendingViewport.current = null;
+    const previous = viewportRef.current;
+    if (previous.x === viewport.x && previous.y === viewport.y && previous.zoom === viewport.zoom) return;
+    viewportRef.current = viewport;
+    try { localStorage.setItem(viewKey, JSON.stringify(viewport)); }
+    catch { /* Browsing does not depend on storage availability. */ }
+  }, [viewKey]);
+
+  // Right-button panning reports a programmatic move end on each frame.
+  // Let the live transform run without hover effects or synchronous storage writes.
   const settleViewport = useCallback((viewport: Viewport) => {
-    stage.current?.classList.add("canvas-navigating");
+    if (!viewportTimer.current) {
+      stage.current?.classList.add("canvas-navigating");
+      setHoveredNodeId(null);
+    }
     clearTimeout(viewportTimer.current);
     viewportTimer.current = setTimeout(() => {
       viewportTimer.current = undefined;
       stage.current?.classList.remove("canvas-navigating");
       setZoom(viewport.zoom);
+      persistViewport();
     }, 100);
-  }, []);
+  }, [persistViewport]);
 
   const remember = useCallback(() => {
     const snapshot = {
@@ -1152,8 +1175,12 @@ function CanvasEditor({
       const projectId = project.id;
       const sequence = ++loadSequence.current;
       const localVersion = localVersionRef.current;
-      setLoading(true);
-      setLoadError("");
+      const restoreView = preserveDraft || !canvasOpened.current;
+      const foreground = restoreView || replaceDraft;
+      if (foreground) {
+        setLoading(true);
+        setLoadError("");
+      }
       try {
         const document = await api<CanvasDocument>(
           `/api/projects/${projectId}/canvas`,
@@ -1164,7 +1191,7 @@ function CanvasEditor({
         )
           return;
         // A remote refresh must not replace edits made while its GET was pending.
-        if (!preserveDraft && (savingRef.current || localVersionRef.current !== localVersion || (!replaceDraft && dirtyRef.current))) {
+        if (!restoreView && (savingRef.current || interactingRef.current || localVersionRef.current !== localVersion || (!replaceDraft && dirtyRef.current))) {
           if (document.revision > revisionRef.current) {
             conflictRef.current = true;
             persistDraft();
@@ -1173,12 +1200,13 @@ function CanvasEditor({
           }
           return;
         }
-        if (!preserveDraft) pendingSaveRef.current = null;
+        if (!restoreView && document.revision < revisionRef.current) return;
+        if (!restoreView) pendingSaveRef.current = null;
         savedDocumentRef.current = clone(document);
         let restored = document;
         let hasDraft = false;
         let hasConflict = false;
-        if (preserveDraft) {
+        if (restoreView) {
           try {
             const draft = await readCanvasDraft<CanvasDocument & {
                 pending_request?: SaveRequest;
@@ -1255,49 +1283,66 @@ function CanvasEditor({
           hasConflict || pendingSaveRef.current
             ? restored.revision
             : document.revision;
+        dirtyRef.current = hasDraft;
+        conflictRef.current = hasConflict;
+        history.current = { past: [], future: [] };
+        if (restoreView) {
+          replace(restored.nodes || [], restored.edges || []);
+        } else {
+          // Measurements and selection live in the editor. Dropping them hides
+          // existing cards and their wires until ResizeObserver runs again.
+          const currentNodes = new Map(nodesRef.current.map(node => [node.id, node]));
+          const currentEdges = new Map(edgesRef.current.map(edge => [edge.id, edge]));
+          replace((restored.nodes || []).map(node => {
+            const current = currentNodes.get(node.id);
+            return current && current.type === node.type
+              ? { ...node, measured: current.measured, selected: current.selected }
+              : node;
+          }), (restored.edges || []).map(edge => ({ ...edge, selected: currentEdges.get(edge.id)?.selected })));
+        }
+        setSaveState(hasConflict ? "conflict" : hasDraft ? "pending" : "saved");
+        setHistorySerial((value) => value + 1);
+        setChangeSerial((value) => value + 1);
+        const movement = manualViewportSerial.current;
+        // Keep the loading cover up while React Flow installs the document and
+        // jumps from its default camera to the saved project viewport.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (activeProjectRef.current !== projectId || sequence !== loadSequence.current) return;
+        if (!restoreView) return;
         let localView: Viewport | null = null;
         try {
           const value = JSON.parse(localStorage.getItem(viewKey) || "null");
           if (value && Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.zoom) && value.zoom >= 0.12 && value.zoom <= 8)
             localView = value;
         } catch { /* The shared document remains usable without local view storage. */ }
-        viewportRef.current = !preserveDraft ? flow.getViewport() : localView || restored.viewport || initialViewport;
-        dirtyRef.current = hasDraft;
-        conflictRef.current = hasConflict;
-        history.current = { past: [], future: [] };
-        replace(restored.nodes || [], restored.edges || []);
-        setSaveState(hasConflict ? "conflict" : hasDraft ? "pending" : "saved");
+        const bounds = stage.current?.getBoundingClientRect();
+        const viewport = localView || restored.viewport || initialViewport;
+        let fitNodes: CanvasNode[] | undefined;
+        if (!hasDraft && !localView && bounds && bounds.width <= 860 && manualViewportSerial.current === movement) {
+          const auditions = legacyVoiceAuditionIds(restored.nodes, restored.edges);
+          const visibleNodes = restored.nodes.filter((node) => !node.hidden && !node.data.production_settings && !auditions.has(node.id));
+          const hasNodeInView = visibleNodes.some((node) => {
+            const { x, y } = absolutePosition(node, restored.nodes);
+            const { width, height } = dimensions(node);
+            const left = x * viewport.zoom + viewport.x;
+            const top = y * viewport.zoom + viewport.y;
+            return left < bounds.width && top < bounds.height &&
+              left + width * viewport.zoom > 0 && top + height * viewport.zoom > 0;
+          });
+          // A shared desktop viewport may open on empty space on a narrow screen.
+          if (visibleNodes.length > 0 && !hasNodeInView) fitNodes = visibleNodes;
+        }
+        if (fitNodes) await flow.fitView({ nodes: fitNodes, padding: 0.18, maxZoom: 1 });
+        else await flow.setViewport(viewport);
+        if (activeProjectRef.current !== projectId || sequence !== loadSequence.current) return;
+        canvasOpened.current = true;
+        viewportRef.current = flow.getViewport();
         setZoom(viewportRef.current.zoom);
-        setHistorySerial((value) => value + 1);
-        setChangeSerial((value) => value + 1);
-        const movement = manualViewportSerial.current;
-        requestAnimationFrame(() => {
-          if (activeProjectRef.current !== projectId || sequence !== loadSequence.current) return;
-          const bounds = stage.current?.getBoundingClientRect();
-          const viewport = viewportRef.current;
-          if (preserveDraft && !hasDraft && !localView && bounds && bounds.width <= 860 &&
-              manualViewportSerial.current === movement) {
-            const auditions = legacyVoiceAuditionIds(restored.nodes, restored.edges);
-            const visibleNodes = restored.nodes.filter((node) => !node.hidden && !node.data.production_settings && !auditions.has(node.id));
-            const hasNodeInView = visibleNodes.some((node) => {
-              const { x, y } = absolutePosition(node, restored.nodes);
-              const { width, height } = dimensions(node);
-              const left = x * viewport.zoom + viewport.x;
-              const top = y * viewport.zoom + viewport.y;
-              return left < bounds.width && top < bounds.height &&
-                left + width * viewport.zoom > 0 && top + height * viewport.zoom > 0;
-            });
-            // A shared desktop viewport may open on empty space on a narrow screen.
-            if (visibleNodes.length > 0 && !hasNodeInView) {
-              void flow.fitView({ nodes: visibleNodes, padding: 0.18, maxZoom: 1 });
-              return;
-            }
-          }
-          void flow.setViewport(viewport);
-        });
       } catch (error) {
-        if (activeProjectRef.current === projectId)
-          setLoadError(errorText(error));
+        if (activeProjectRef.current === projectId && sequence === loadSequence.current) {
+          if (foreground) setLoadError(errorText(error));
+          else setNotice(`刷新画布失败：${errorText(error)}`);
+        }
       } finally {
         if (
           activeProjectRef.current === projectId &&
@@ -1310,6 +1355,7 @@ function CanvasEditor({
   );
 
   useEffect(() => {
+    if (!flow.viewportInitialized) return;
     activeProjectRef.current = project.id;
     dirtyRef.current = false;
     conflictRef.current = false;
@@ -1319,7 +1365,7 @@ function CanvasEditor({
     return () => {
       activeProjectRef.current = "";
     };
-  }, [project.id, loadCanvas]);
+  }, [project.id, flow.viewportInitialized, loadCanvas]);
 
   const reloadAssets = useCallback(async () => {
     if (assetScope === "subjects") return;
@@ -1664,6 +1710,7 @@ function CanvasEditor({
   }, [changeSerial, loading, save]);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
+      persistViewport();
       if (!dirtyRef.current) return;
       persistDraft();
       event.preventDefault();
@@ -1676,10 +1723,12 @@ function CanvasEditor({
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("visibilitychange", hidden);
       clearTimeout(viewportTimer.current);
+      viewportTimer.current = undefined;
+      persistViewport();
       if (dirtyRef.current) void persistDraft();
       else clearTimeout(draftTimer.current);
     };
-  }, [persistDraft]);
+  }, [persistDraft, persistViewport]);
 
   useEffect(() => {
     let disposed = false;
@@ -2828,6 +2877,7 @@ function CanvasEditor({
       const rendered: Edge = {
         ...edge,
         type: "canvasConnection",
+        data: { ...edge.data, showFlow: !!active },
         animated: false,
         reconnectable: !locked,
         zIndex: edge.selected ? 1001 : 0,
@@ -3003,8 +3053,9 @@ function CanvasEditor({
     const picking = canvasPick?.kind || "";
     const result = workbenchNodes.map((node) => {
       const hidden = !!node.hidden || !!node.data.production_settings || insideCollapsed(node);
+      const draggable = !node.data.locked && !canvasPick && !panActive;
       const previous = nodePresentation.current.get(node.id);
-      if (previous?.source === node && previous.hidden === hidden && previous.picking === picking) {
+      if (previous?.source === node && previous.hidden === hidden && previous.picking === picking && previous.rendered.draggable === draggable) {
         cache.set(node.id, previous);
         return previous.rendered;
       }
@@ -3013,7 +3064,7 @@ function CanvasEditor({
         ...node,
         hidden,
         className:[node.className,canvasPick && (canvasPick.kind==="image" ? !!node.data.asset_version_id && (node.type==="subject" || node.data.kind==="image") : node.data.kind==="audio" || !!node.data.subject?.voice_version_id) ? "canvas-pick-compatible":""].filter(Boolean).join(" "),
-        draggable: !node.data.locked && !canvasPick,
+        draggable,
         connectable: !node.data.locked,
         width: collapsed ? 260 : node.width,
         height: collapsed ? 54 : node.height,
@@ -3026,7 +3077,7 @@ function CanvasEditor({
     });
     nodePresentation.current = cache;
     return result;
-  }, [nodes, workbenchNodes, canvasPick]);
+  }, [nodes, workbenchNodes, canvasPick, panActive]);
   const actions: CanvasActions = useMemo(
     () => ({
       projectId: project.id,
@@ -3989,14 +4040,10 @@ function CanvasEditor({
         </aside>
 
         <main
-          className={`canvas-stage ${zoom<0.55?"is-overview":""} ${dragOver ? "is-drag-over" : ""}`}
+          className={`canvas-stage ${zoom<0.55?"is-overview":""} ${dragOver ? "is-drag-over" : ""} ${panActive ? "is-pan-mode" : ""}`}
+          data-dragging-cards={composerNode?.dragging || undefined}
           ref={stage}
           style={{"--port-size":String(Math.max(22,24/zoom))+"px"} as React.CSSProperties}
-          onPointerMove={event => {
-            const box = event.currentTarget.getBoundingClientRect();
-            event.currentTarget.style.setProperty("--sx", `${event.clientX - box.left}px`);
-            event.currentTarget.style.setProperty("--sy", `${event.clientY - box.top}px`);
-          }}
           onDoubleClick={event => {
             if (guideEnabled || loading || loadError) return;
             if (!(event.target instanceof Element) || !event.target.closest(".react-flow__pane")) return;
@@ -4052,7 +4099,7 @@ function CanvasEditor({
           <MediaRevisions.Provider value={mediaRevisions}>
             <Actions.Provider value={actions}>
               <ReactFlow<CanvasNode>
-                onlyRenderVisibleElements
+                onlyRenderVisibleElements={guideConnectionNodes.length > maxUnculledNodes || displayedEdges.length > maxUnculledEdges}
                 reconnectRadius={Math.max(12,14/zoom)}
                 elevateEdgesOnSelect
                 nodes={guideConnectionNodes}
@@ -4097,7 +4144,11 @@ function CanvasEditor({
                 connectionLineStyle={{ stroke: "var(--accent-strong)", strokeWidth: 2 }}
                 connectOnClick
                 connectionRadius={24}
-                onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
+                onNodeMouseEnter={(_, node) => {
+                  if (!viewportTimer.current && !stage.current?.classList.contains("right-button-panning")) {
+                    setHoveredNodeId(node.id);
+                  }
+                }}
                 onNodeMouseLeave={(_, node) =>
                   setHoveredNodeId((current) =>
                     current === node.id ? null : current,
@@ -4127,25 +4178,23 @@ function CanvasEditor({
                     closeContextMenu();
                   }
                 }}
-                onMoveEnd={(_, viewport) => {
+                onMoveEnd={(event, viewport) => {
+                  if (event) stage.current?.removeAttribute("data-panning");
+                  if (!loading) pendingViewport.current = viewport;
                   settleViewport(viewport);
-                  if (
-                    !loading &&
-                    JSON.stringify(viewportRef.current) !==
-                      JSON.stringify(viewport)
-                  ) {
-                    viewportRef.current = viewport;
-                    try { localStorage.setItem(viewKey, JSON.stringify(viewport)); }
-                    catch { /* Browsing does not depend on storage availability. */ }
-                  }
                 }}
-                onMove={(_, viewport) => settleViewport(viewport)}
+                onMove={(event, viewport) => {
+                  if (event?.type === "mousemove" || event?.type === "touchmove") {
+                    stage.current?.toggleAttribute("data-panning", true);
+                  }
+                  settleViewport(viewport);
+                }}
                 defaultViewport={initialViewport}
                 minZoom={0.12}
                 maxZoom={8}
                 deleteKeyCode={null}
-                selectionOnDrag={tool === "select"}
-                panOnDrag={tool === "pan" ? [0, 1] : [1]}
+                selectionOnDrag={!panActive}
+                panOnDrag={panActive ? true : [1]}
                 panOnScroll={false}
                 zoomOnScroll
                 zoomOnPinch
@@ -4161,19 +4210,11 @@ function CanvasEditor({
                 elevateNodesOnSelect={false}
               >
                 <Background
-                  id="table-major"
-                  variant={BackgroundVariant.Lines}
-                  bgColor="transparent"
-                  color="var(--canvas-grid-major)"
-                  gap={176}
-                  lineWidth={1}
-                />
-                <Background
                   id="table-dots"
                   variant={BackgroundVariant.Dots}
                   color="var(--canvas-grid)"
                   gap={22}
-                  size={1.1}
+                  size={1.8}
                 />
               </ReactFlow>
             </Actions.Provider>
@@ -4367,12 +4408,7 @@ function CanvasEditor({
               </div>
             </CanvasCardControls>
           )}
-          {loading && (
-            <div className="canvas-loading">
-              <Loader2 className="spin" size={22} />
-              <span>正在打开画布</span>
-            </div>
-          )}
+          {loading && <Loading canvas />}
           {loadError && (
             <div className="canvas-loading">
               <AlertCircle size={24} />

@@ -6,6 +6,7 @@ import { Modal } from "./ui";
 type ShutdownStatus = {
   supported: boolean;
   busy: Record<string, number>;
+  awaiting_openai_confirmation?: number;
   comfy: { managed: boolean; status: string };
 };
 
@@ -90,6 +91,9 @@ export default function ExitApplication({ beforeExit, className = "canvas-small-
           同时关闭工作台启动的 ComfyUI，释放显存
         </label>}
         {status && !status.comfy.managed && status.comfy.status === "external" && <p className="muted">另外启动的 ComfyUI 会继续运行，可在它自己的窗口中关闭。</p>}
+        {!!status?.awaiting_openai_confirmation && <p className="muted">
+          有 {status.awaiting_openai_confirmation} 条 OpenAI 图片请求尚待核对。退出后会保留记录，重启也不会重新提交。
+        </p>}
         {!!active.length && <div className="exit-application-warning" role="status">
           <strong>请先完成或在任务面板中取消这些任务</strong>
           <ul>{active.map(([name, count]) => <li key={name}>{name}：{count}</li>)}</ul>
