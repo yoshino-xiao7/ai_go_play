@@ -852,6 +852,20 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
 
     distribution = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if distribution.is_dir():
+        index_file = distribution / "index.html"
+
+        @application.get("/", response_class=FileResponse)
+        @application.get("/index.html", response_class=FileResponse)
+        def serve_index():
+            return FileResponse(
+                index_file,
+                headers={
+                    "Cache-Control": "no-cache, no-store, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0",
+                },
+            )
+
         application.mount("/", StaticFiles(directory=distribution, html=True), name="frontend")
     else:
         @application.get("/", response_class=HTMLResponse)
