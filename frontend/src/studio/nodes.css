@@ -78,17 +78,28 @@
   /* Large canvases remount cards at the viewport boundary. Cards and their previews
      must paint immediately so panning does not replay an entrance animation. */
   .canvas-node {
-    position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; border-radius: 8px; isolation: isolate;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.01)), var(--surface-raised);
-    border: 1px solid var(--line); box-shadow: var(--shadow-2);
-    transition: box-shadow 0.4s var(--ease-out), border-color var(--dur);
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-lg, 12px);
+    isolation: isolate;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01)), var(--surface-raised);
+    border: 1px solid var(--line);
+    box-shadow: var(--glass-rim-subtle);
+    backdrop-filter: var(--glass-blur-sm);
+    transition: box-shadow 0.3s var(--ease-out), border-color var(--dur);
   }
   html[data-palette="pearl"] .canvas-node { background: var(--surface-raised); }
-  .canvas-node:hover { border-color: var(--line-strong); box-shadow: var(--shadow-3), 0 0 40px -20px rgb(var(--accent-rgb) / 0.6); }
-  /* selection: clean hairline accent ring + subtle calm glow */
+  .canvas-node:hover {
+    border-color: var(--line-glow);
+    box-shadow: var(--glass-rim), 0 0 32px -12px rgb(var(--accent-rgb) / 0.5);
+  }
+  /* selection: clean hairline accent ring + breathing rose quartz aura */
   .canvas-node.is-selected {
     border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), 0 0 16px -4px var(--line-glow), var(--shadow-3);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 24px -4px rgba(229, 143, 174, 0.45), var(--glass-rim);
   }
   .canvas-node.is-selected::before {
     display: none;
@@ -97,13 +108,14 @@
   .canvas-node:has(.generation-live-overlay, .generation-live-inline)::after {
     content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit; pointer-events: none; overflow: hidden;
     border: 1px solid var(--accent);
+    box-shadow: 0 0 24px -4px rgba(229, 143, 174, 0.6);
     animation: develop-pulse 1.8s var(--ease-in-out) infinite alternate;
   }
   @keyframes develop-pulse {
-    from { opacity: 0.3; }
-    to { opacity: 0.8; }
+    from { opacity: 0.35; transform: scale(0.998); }
+    to { opacity: 0.85; transform: scale(1.002); }
   }
-  .canvas-node:has(.generation-live-overlay, .generation-live-inline) { box-shadow: var(--shadow-3), 0 0 0 1px rgb(var(--accent-rgb) / 0.45), 0 0 50px -12px rgb(var(--accent-rgb) / 0.7); }
+  .canvas-node:has(.generation-live-overlay, .generation-live-inline) { box-shadow: var(--glass-rim), 0 0 0 1px rgb(var(--accent-rgb) / 0.45), 0 0 50px -12px rgb(var(--accent-rgb) / 0.7); }
   @keyframes develop-scan { from { background-position: 0 140%; } to { background-position: 0 -40%; } }
   .canvas-node.is-locked { opacity: 0.9; }
   .node-lock { position: absolute; right: 8px; top: 8px; z-index: 6; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--surface-glass-strong); color: var(--text-muted); }
@@ -288,9 +300,34 @@
     position: absolute; pointer-events: auto;
     background: var(--surface-glass-strong);
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg, 8px);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 20px 48px -12px rgba(0, 0, 0, 0.75);
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: var(--glass-rim);
     backdrop-filter: var(--glass-blur);
+  }
+  .card-control-bar::before, .card-control-editor::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 40%, transparent 70%, rgb(var(--accent-rgb) / 0.18));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  .card-control-editor::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(320px circle at var(--px, 50%) var(--py, 50%), rgba(255, 255, 255, 0.08), transparent 70%);
+    transition: opacity var(--dur);
+  }
+  .card-control-editor:hover::after {
+    opacity: 1;
   }
   .card-control-bar { display: flex; align-items: center; gap: 3px; padding: 3px; }
   .card-control-bar button {

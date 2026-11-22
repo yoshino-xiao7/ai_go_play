@@ -1,8 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
-  AlertCircle, ArchiveRestore, ArrowDownToLine, ArrowLeft, BookOpen, Check, Cloud, CircuitBoard, ExternalLink, FolderKanban, GitBranch,
-  Images, Info, LoaderCircle, LogOut, MoreHorizontal, PanelLeft, PanelLeftClose, RefreshCw, Search, Settings2, Share2, Sparkles, Spline,
+  AlertCircle, ArchiveRestore, ArrowDownToLine, BookOpen, Check, Cloud, CircuitBoard, ExternalLink, FolderKanban, GitBranch,
+  Images, Info, LoaderCircle, LogOut, MoreHorizontal, RefreshCw, Search, Settings2, Share2, Sparkles, Spline,
   User, UsersRound, X, Film,
 } from "lucide-react";
 import Ambience from "./Ambience";
@@ -52,10 +52,10 @@ const go = (target: string) => { window.location.hash = target; };
 
 const sectionTitles: Record<string, string> = {
   projects: "项目", assets: "素材库", workflows: "工作流", settings: "设置", trash: "回收站", about: "关于",
-  canvas: "画布", guide: "新手引导", script: "剧本", subjects: "主体设定", timeline: "时间线",
+  canvas: "画布", guide: "新手引导", script: "剧本", subjects: "主体", timeline: "时间线",
 };
 
-/** The studio shell: dual-mode sidebar, top bar, view stage and docked status tray. */
+/** The studio shell: floating liquid crystal glass dock, top island, view stage and docked status tray. */
 export default function Studio() {
   const route = useRoute();
   const [refresh, setRefresh] = useState(0);
@@ -70,35 +70,12 @@ export default function Studio() {
   const [activeJobs, setActiveJobs] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [sidebarExpanded, setSidebarExpanded] = useState(() => {
-    try { return localStorage.getItem("manju:shell:sidebar-expanded") === "true"; }
-    catch { return false; }
-  });
   const moreRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLElement>(null);
+  const gliderRef = useRef<HTMLSpanElement>(null);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   useCommandPaletteHotkey(openPalette);
   useEffect(() => installFx(), []);
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarExpanded(prev => {
-      const next = !prev;
-      try { localStorage.setItem("manju:shell:sidebar-expanded", String(next)); } catch { /* ignore */ }
-      return next;
-    });
-  }, []);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === "b" || e.key === "B")) {
-        const target = e.target as HTMLElement;
-        if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
-        e.preventDefault();
-        toggleSidebar();
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [toggleSidebar]);
 
   // Portal hosts in the top bar: always mounted at the same place (see shell/slots.ts).
   const [projectSlot, setProjectSlot] = useState<HTMLElement | null>(null);
@@ -218,16 +195,53 @@ export default function Studio() {
   };
   const projectRoute = (view = "") => remembered ? `/canvas/${encodeURIComponent(remembered)}${view ? "/" + view : ""}` : "/projects";
   const railItems: { id: string; label: string; icon: React.ReactNode; to: string; needsProject?: boolean }[] = [
-    { id: "canvas", label: "画布", icon: <Spline size={18} />, to: projectRoute(), needsProject: true },
-    { id: "script", label: "剧本", icon: <BookOpen size={18} />, to: projectRoute("script"), needsProject: true },
-    { id: "subjects", label: "主体", icon: <UsersRound size={18} />, to: projectRoute("subjects"), needsProject: true },
-    { id: "timeline", label: "时间线", icon: <Film size={18} />, to: projectRoute("timeline"), needsProject: true },
+    { id: "projects", label: "项目", icon: <FolderKanban size={20} />, to: "/projects" },
+    { id: "canvas", label: "画布", icon: <Spline size={20} />, to: projectRoute(), needsProject: true },
+    { id: "script", label: "剧本", icon: <BookOpen size={20} />, to: projectRoute("script"), needsProject: true },
+    { id: "subjects", label: "主体", icon: <UsersRound size={20} />, to: projectRoute("subjects"), needsProject: true },
+    { id: "timeline", label: "时间线", icon: <Film size={20} />, to: projectRoute("timeline"), needsProject: true },
   ];
   const railTools = [
-    { id: "assets", label: "素材库", icon: <Images size={18} />, to: "/assets" },
-    { id: "workflows", label: "工作流", icon: <GitBranch size={18} />, to: "/workflows" },
+    { id: "assets", label: "素材库", icon: <Images size={20} />, to: "/assets" },
+    { id: "workflows", label: "工作流", icon: <GitBranch size={20} />, to: "/workflows" },
   ];
   const isActive = (id: string) => id === "canvas" ? section === "canvas" || section === "guide" : section === id;
+
+  // Glider: liquid mercury capsule tracks the active dock button with surface-tension stretch.
+  useLayoutEffect(() => {
+    const place = () => {
+      const dock = dockRef.current;
+      const glider = gliderRef.current;
+      if (!dock || !glider) return;
+      const on = dock.querySelector<HTMLElement>(".dock-btn.is-on");
+      if (!on) { glider.style.opacity = "0"; return; }
+      const prev = Number(glider.dataset.y || on.offsetTop);
+      const next = on.offsetTop;
+      glider.dataset.y = String(next);
+      glider.style.opacity = "1";
+      glider.style.setProperty("--y", `${next}px`);
+      glider.style.setProperty("--h", `${on.offsetHeight}px`);
+      // Stretch while travelling, like a drop of liquid crystal.
+      glider.style.setProperty("--stretch", String(1 + Math.min(0.55, Math.abs(next - prev) / 260)));
+      window.setTimeout(() => glider.style.setProperty("--stretch", "1"), 200);
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [section, comfyOpen, moreOpen, remembered]);
+
+  // Dock magnification: items swell smoothly as the pointer passes, falling off with distance.
+  const magnify = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType === "touch") return;
+    for (const btn of event.currentTarget.querySelectorAll<HTMLElement>(".dock-btn")) {
+      const box = btn.getBoundingClientRect();
+      const distance = Math.abs(event.clientY - (box.top + box.height / 2));
+      btn.style.setProperty("--s", (1 + 0.3 * Math.max(0, 1 - distance / 120)).toFixed(3));
+    }
+  };
+  const unmagnify = (event: React.PointerEvent<HTMLElement>) => {
+    for (const btn of event.currentTarget.querySelectorAll<HTMLElement>(".dock-btn")) btn.style.removeProperty("--s");
+  };
 
   const newProject = () => {
     try { sessionStorage.setItem("manju:intent", "new-project"); } catch { /* optional */ }
@@ -259,144 +273,122 @@ export default function Studio() {
       data-section={section}
       data-tray={trayOpen ? "open" : "closed"}
       data-mode={projectId ? "canvas" : "page"}
-      data-sidebar={sidebarExpanded ? "expanded" : "collapsed"}
-      style={{ "--sidebar-w": sidebarExpanded ? "240px" : "56px" } as React.CSSProperties}
     >
       <Ambience calm={!!projectId} />
       <BootIris />
 
-      <aside className={`studio-sidebar ${sidebarExpanded ? "is-expanded" : "is-collapsed"}`} aria-label="工作台主导航">
-        <div className="sidebar-header">
-          <a className="sidebar-logo" href="#/projects" title="ai-go-play 首页">
-            <svg viewBox="0 0 40 40" aria-hidden="true">
-              <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" strokeWidth="2.2" />
-              <circle cx="20" cy="20" r="6" fill="currentColor" />
-            </svg>
-            {sidebarExpanded && <span>ai_go_play</span>}
-          </a>
+      <nav className="dock" aria-label="主导航" ref={dockRef} onPointerMove={magnify} onPointerLeave={unmagnify}>
+        <a className="dock-logo" href="#/projects" aria-label="ai-go-play 首页" title="ai-go-play · AI to AI 协同创作工作台">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="dock-logo-g" x1="0" x2="1" y1="0" y2="1">
+                <stop offset="0" stopColor="var(--accent-hover)" /><stop offset="0.5" stopColor="var(--accent)" /><stop offset="1" stopColor="var(--accent-deep)" />
+              </linearGradient>
+            </defs>
+            <circle cx="20" cy="20" r="17" fill="none" stroke="url(#dock-logo-g)" strokeWidth="2.2" />
+            <circle cx="20" cy="20" r="6" fill="url(#dock-logo-g)" />
+            <g className="dock-logo-holes" fill="url(#dock-logo-g)"><circle cx="20" cy="8.5" r="3" /><circle cx="31.5" cy="20" r="3" /><circle cx="20" cy="31.5" r="3" /><circle cx="8.5" cy="20" r="3" /></g>
+          </svg>
+        </a>
+        <span className="dock-glider" ref={gliderRef} aria-hidden="true" />
+        <div className="dock-group" role="tablist" aria-orientation="vertical">
+          {railItems.map(item => (
+            <button
+              key={item.id}
+              role="tab"
+              data-dock-item={item.id}
+              className={`dock-btn ${isActive(item.id) ? "is-on" : ""}`}
+              aria-selected={isActive(item.id)}
+              disabled={item.needsProject && !remembered}
+              data-label={item.needsProject && !remembered ? `${item.label} · 先打开一个项目` : item.label}
+              aria-label={item.label}
+              onClick={() => void navigate(item.to)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+        <span className="dock-div" />
+        <div className="dock-group">
+          {railTools.map(item => (
+            <button
+              key={item.id}
+              className={`dock-btn ${isActive(item.id) ? "is-on" : ""}`}
+              aria-current={isActive(item.id) ? "page" : undefined}
+              data-label={item.label}
+              aria-label={item.label}
+              onClick={() => void navigate(item.to)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
           <button
-            className="sidebar-toggle-btn"
-            onClick={toggleSidebar}
-            title={sidebarExpanded ? "收起侧栏 (Ctrl+B)" : "展开侧栏 (Ctrl+B)"}
-            aria-label={sidebarExpanded ? "收起侧栏" : "展开侧栏"}
+            className={`dock-btn ${comfyOpen ? "is-lit" : ""}`}
+            onClick={openComfy}
+            aria-expanded={comfyOpen}
+            data-label="引擎 · ComfyUI"
+            aria-label="引擎"
           >
-            {sidebarExpanded ? <PanelLeftClose size={15} /> : <PanelLeft size={15} />}
+            <CircuitBoard size={20} />
+            <span>引擎</span>
           </button>
         </div>
-
-        <div className="sidebar-body">
-          {projectId && project && sidebarExpanded && (
-            <div className="sidebar-project-header">
-              <button className="sidebar-project-back" onClick={() => void navigate("/projects")} title="返回项目列表">
-                <ArrowLeft size={12} />
-                <span>返回项目列表</span>
-              </button>
-              <span className="sidebar-project-name" title={project.name}>{project.name || "未命名项目"}</span>
-            </div>
-          )}
-
-          {projectId && (
-            <div className="sidebar-group">
-              {sidebarExpanded && <span className="sidebar-group-title">创作视图</span>}
-              {railItems.map(item => (
-                <button
-                  key={item.id}
-                  className={`sidebar-item ${isActive(item.id) ? "is-active" : ""}`}
-                  aria-current={isActive(item.id) ? "page" : undefined}
-                  onClick={() => void navigate(item.to)}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {projectId && <div className="sidebar-divider" />}
-
-          <div className="sidebar-group">
-            {sidebarExpanded && <span className="sidebar-group-title">工作空间</span>}
-            <button
-              className={`sidebar-item ${isActive("projects") ? "is-active" : ""}`}
-              aria-current={isActive("projects") ? "page" : undefined}
-              onClick={() => void navigate("/projects")}
-            >
-              <FolderKanban size={18} />
-              <span>所有项目</span>
-            </button>
-            {railTools.map(item => (
-              <button
-                key={item.id}
-                className={`sidebar-item ${isActive(item.id) ? "is-active" : ""}`}
-                aria-current={isActive(item.id) ? "page" : undefined}
-                onClick={() => void navigate(item.to)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
-            <button
-              className={`sidebar-item ${comfyOpen ? "is-active" : ""}`}
-              onClick={openComfy}
-              aria-expanded={comfyOpen}
-            >
-              <CircuitBoard size={18} />
-              <span>ComfyUI 引擎</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="sidebar-footer">
+        <div className="dock-spacer" />
+        <button
+          className={`dock-btn ${isActive("settings") ? "is-on" : ""}`}
+          data-label="设置"
+          aria-label="设置"
+          onClick={() => void navigate("/settings")}
+        >
+          <Settings2 size={20} />
+          <span>设置</span>
+        </button>
+        <div className="dock-more" ref={moreRef}>
           <button
-            className={`sidebar-item ${isActive("settings") ? "is-active" : ""}`}
-            onClick={() => void navigate("/settings")}
+            className={`dock-btn ${moreOpen ? "is-lit" : ""}`}
+            aria-expanded={moreOpen}
+            data-label="更多"
+            aria-label="更多"
+            onClick={() => setMoreOpen(value => !value)}
           >
-            <Settings2 size={18} />
-            <span>系统设置</span>
+            <MoreHorizontal size={20} />
+            <span>更多</span>
           </button>
-          <div className="sidebar-more" ref={moreRef}>
-            <button
-              className={`sidebar-item ${moreOpen ? "is-active" : ""}`}
-              onClick={() => setMoreOpen(v => !v)}
-              aria-expanded={moreOpen}
-            >
-              <MoreHorizontal size={18} />
-              <span>更多选项</span>
-            </button>
-            {moreOpen && (
-              <div className="sidebar-more-popover" role="menu">
-                {shareStatus?.connected && shareStatus.user ? (
-                  <div className="dock-account">
-                    <span className="dock-avatar">{shareStatus.user.avatarUrl ? <img src={shareStatus.user.avatarUrl} alt="" /> : (shareStatus.user.nickname || "YK").slice(0, 1).toUpperCase()}</span>
-                    <span><b>{shareStatus.user.nickname || "亦可用户"}</b><small>亦可账号 · UID {shareStatus.user.id}</small></span>
-                  </div>
-                ) : (
-                  <button role="menuitem" onClick={() => void connectYike()} disabled={shareBusy}><Cloud size={15} />绑定亦可账号<small>一键分享画布</small></button>
-                )}
-                {shareStatus?.connected && <>
-                  <button role="menuitem" onClick={() => { window.open(`${shareStatus.siteBase}/canvas`, "_blank"); setMoreOpen(false); }}><Sparkles size={15} />亦可画布广场<ExternalLink size={12} /></button>
-                  <button role="menuitem" onClick={() => { window.open(`${shareStatus.siteBase}/app/profile`, "_blank"); setMoreOpen(false); }}><User size={15} />个人中心 · 我的分享<ExternalLink size={12} /></button>
-                  <button role="menuitem" className="is-danger" disabled={shareBusy} onClick={() => void disconnectYike()}><LogOut size={15} />解除绑定</button>
-                </>}
-                <span className="sidebar-more-div" />
-                <a role="menuitem" href="#/setup" onClick={() => setMoreOpen(false)}><ArrowDownToLine size={15} />安装向导</a>
-                <button role="menuitem" onClick={() => { setMoreOpen(false); void navigate("/trash"); }}><ArchiveRestore size={15} />回收站</button>
-                <button role="menuitem" onClick={() => { setMoreOpen(false); void navigate("/about"); }}><Info size={15} />关于</button>
-                <span className="sidebar-more-div" />
-                <ExitApplication className="dock-popover-exit" beforeExit={flushOpenCanvas} />
-              </div>
-            )}
-          </div>
-          <span className={`sidebar-status-pill ${connected ? "is-online" : ""}`} title={connected ? "本机服务已连接" : "正在连接本机服务"}>
-            <i />
-            <span>{connected ? "本机已连接" : "正在连接"}</span>
-          </span>
+          {moreOpen && (
+            <div className="dock-popover" role="menu">
+              {shareStatus?.connected && shareStatus.user ? (
+                <div className="dock-account">
+                  <span className="dock-avatar">{shareStatus.user.avatarUrl ? <img src={shareStatus.user.avatarUrl} alt="" /> : (shareStatus.user.nickname || "YK").slice(0, 1).toUpperCase()}</span>
+                  <span><b>{shareStatus.user.nickname || "亦可用户"}</b><small>亦可账号 · UID {shareStatus.user.id}</small></span>
+                </div>
+              ) : (
+                <button role="menuitem" onClick={() => void connectYike()} disabled={shareBusy}><Cloud size={15} />绑定亦可账号<small>一键分享画布</small></button>
+              )}
+              {shareStatus?.connected && <>
+                <button role="menuitem" onClick={() => { window.open(`${shareStatus.siteBase}/canvas`, "_blank"); setMoreOpen(false); }}><Sparkles size={15} />亦可画布广场<ExternalLink size={12} /></button>
+                <button role="menuitem" onClick={() => { window.open(`${shareStatus.siteBase}/app/profile`, "_blank"); setMoreOpen(false); }}><User size={15} />个人中心 · 我的分享<ExternalLink size={12} /></button>
+                <button role="menuitem" className="is-danger" disabled={shareBusy} onClick={() => void disconnectYike()}><LogOut size={15} />解除绑定</button>
+              </>}
+              <span className="dock-popover-div" />
+              <a role="menuitem" href="#/setup" onClick={() => setMoreOpen(false)}><ArrowDownToLine size={15} />安装向导</a>
+              <button role="menuitem" onClick={() => { setMoreOpen(false); void navigate("/trash"); }}><ArchiveRestore size={15} />回收站</button>
+              <button role="menuitem" onClick={() => { setMoreOpen(false); void navigate("/about"); }}><Info size={15} />关于</button>
+              <span className="dock-popover-div" />
+              <ExitApplication className="dock-popover-exit" beforeExit={flushOpenCanvas} />
+            </div>
+          )}
         </div>
-      </aside>
+        <span className={`dock-link-state ${connected ? "is-online" : ""}`} role="status" title={connected ? "本机服务已连接" : "正在连接本机服务"}>
+          <i />
+          <span>{connected ? "本机" : "重连"}</span>
+        </span>
+      </nav>
 
       <header className="topbar">
         <div className="crumb">
-          <span className="crumb-brand">{projectId && project ? project.name : "ai_go_play"}</span>
+          <span className="crumb-brand"><i>{projectId && project ? project.name : "ai_go_play"}</i></span>
           <span ref={setProjectSlot} className="crumb-slot" hidden={!projectId} />
           <span className="crumb-sep">/</span>
           <span className="crumb-view" key={section}>{sectionTitles[section] || "工作台"}</span>

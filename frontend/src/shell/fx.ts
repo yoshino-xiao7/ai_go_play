@@ -1,8 +1,8 @@
-// Studio interaction layer: subtle hairline light tracking without rubber-band or bouncy tilt.
-// Everything is rAF-batched and honours reduced motion.
+// Liquid Glass Specular Tracking layer:
+// Reflects light across floating glass slabs, dock capsules, cards and buttons as the cursor moves.
 import { motionReduced } from "../design/appearance";
 
-const GLOW = "[data-glow], .ui-button, .button, .btn, .chip, .card, .reel, .tool-btn, .gr-take, .settings-card, .workflow-card, .asset-card, .cmdk-item";
+const GLASS_ELEMENTS = "[data-glow], .dock, .dock-btn, .topbar, .tray, .canvas-node, .card-control-editor, .button, .btn, .chip, .cmdk-trigger, .engine-pill, .settings-card";
 
 let installed = false;
 
@@ -17,24 +17,25 @@ export function installFx() {
     frame = 0;
     const event = last;
     if (!event) return;
+
+    // Viewport relative coordinates (0..1)
     root.style.setProperty("--cx", (event.clientX / window.innerWidth).toFixed(4));
     root.style.setProperty("--cy", (event.clientY / window.innerHeight).toFixed(4));
+
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
-    const glow = target.closest<HTMLElement>(GLOW);
-    if (glow) {
-      const box = glow.getBoundingClientRect();
-      glow.style.setProperty("--px", `${(event.clientX - box.left).toFixed(1)}px`);
-      glow.style.setProperty("--py", `${(event.clientY - box.top).toFixed(1)}px`);
+
+    // Specular highlight on active glass surface
+    const glass = target.closest<HTMLElement>(GLASS_ELEMENTS);
+    if (glass) {
+      const box = glass.getBoundingClientRect();
+      glass.style.setProperty("--px", `${(event.clientX - box.left).toFixed(1)}px`);
+      glass.style.setProperty("--py", `${(event.clientY - box.top).toFixed(1)}px`);
     }
   };
 
   const move = (event: PointerEvent) => {
     if (event.pointerType === "touch") return;
-    if (event.target instanceof Element && event.target.closest(".react-flow")) {
-      last = null;
-      return;
-    }
     last = event;
     if (!frame) frame = requestAnimationFrame(paint);
   };
