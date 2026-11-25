@@ -24,7 +24,6 @@ import {
   NodeResizer,
   ConnectionLineType,
   SelectionMode,
-  applyNodeChanges,
   applyEdgeChanges,
   addEdge,
   reconnectEdge,
@@ -40,6 +39,12 @@ import type {
   NodeChange,
   EdgeChange,
   Connection,
+  NodeMouseHandler,
+  EdgeMouseHandler,
+  IsValidConnection,
+  OnConnectEnd,
+  OnMove,
+  OnMoveStart,
   Viewport,
 } from "@xyflow/react";
 import {
@@ -149,7 +154,8 @@ import VideoComposer, { defaultVideoDraft } from "./VideoComposer";
 import VideoEnhanceComposer, { defaultVideoEnhanceDraft, videoEnhanceLabels } from "./VideoEnhanceComposer";
 import VideoViewer from "./VideoViewer";
 import CanvasVideoPlayer from "./CanvasVideoPlayer";
-import CanvasConnectionEdge from "./CanvasConnectionEdge";
+import { CanvasNearbyPreviews, CanvasPosterImage } from "./CanvasNearbyPreviews";
+import CanvasConnectionEdge, { CanvasEdgeViewport } from "./CanvasConnectionEdge";
 import {GenerationProgress, useGenerationJob} from "./GenerationProgress";
 import { isVideoEnhanceWorkflow, VIDEO_INTERPOLATE_WORKFLOW, VIDEO_UPSCALE_WORKFLOW, VIDEO_WATERMARK_WORKFLOW } from "./generationTypes";
 import type {
@@ -172,6 +178,7 @@ import { useShellSlots } from "./shell/slots";
 import { useLayer } from "./shell/layers";
 import type { CanvasCommand } from "./shell/canvasBridge";
 import { cameraMotionRole, canConnectCameraMotion, canReference, edgeLocked, edgeRole, reconcileReferences, resolveVideoEnhanceInput } from "./canvasReferences";
+import { applyCanvasNodeChanges, canvasNodeLayers, indexCanvasNodes, projectCanvasGeometry, type CanvasNodeSet } from "./canvasNodeGeometry";
 import { CameraMotionFields, CameraMotionPicker, cameraMotionLabel, cameraPresets } from "./CameraMotion";
 import type { CameraMotion } from "./CameraMotion";
 import FrameComparison from "./FrameComparison";
@@ -265,6 +272,14 @@ const initialViewport = { x: 80, y: 70, zoom: 1 };
 // Keep previews mounted across short trips outside the viewport on ordinary canvases.
 const maxUnculledNodes = 200;
 const maxUnculledEdges = 400;
+const defaultEdgeOptions = { type: "default", labelStyle: { fontSize: 11 } };
+const connectionLineStyle = { stroke: "var(--accent-strong)", strokeWidth: 2 };
+const flowProOptions = { hideAttribution: true };
+const middleButtonPan = [1];
+const multiSelectionKeys = ["Shift", "Control", "Meta"];
+const compactCanvasQuery = "(max-width: 1180px)";
+const minimapNodeClass = (node: CanvasNode) =>
+  node.data.kind === "image" || node.data.kind === "video" ? "is-media" : "is-plain";
 const assetDragType = "application/x-manju-asset";
 const uid = () => crypto.randomUUID();
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -330,6 +345,7 @@ function dimensions(node: CanvasNode) {
 function absolutePosition(
   node: CanvasNode,
   nodes: CanvasNode[],
+  indexById?: ReadonlyMap<string, number>,
 ): { x: number; y: number } {
   let x = node.position.x;
   let y = node.position.y;
@@ -337,7 +353,9 @@ function absolutePosition(
   const visited = new Set([node.id]);
   while (parentId && !visited.has(parentId)) {
     visited.add(parentId);
-    const parent = nodes.find((item) => item.id === parentId);
+    const parent: CanvasNode | undefined = indexById
+      ? nodes[indexById.get(parentId)!]
+      : nodes.find((item) => item.id === parentId);
     if (!parent) break;
     x += parent.position.x;
     y += parent.position.y;
@@ -623,15 +641,13 @@ const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
             previewOpen={previewOpen} onOpen={() => openPreview(visibleVersion)}
             onCompare={comparison && (() => actions.compareFrames(comparison))} />
         ) : data.kind==="audio" && playing && visibleVersion ? <audio className="inline-audio nodrag nopan nowheel" src={mediaUrl(visibleVersion,"original")} autoPlay controls preload="metadata" onPointerDown={e=>e.stopPropagation()}/> : data.asset_version_id && !failed ? (
-          <img
+          <CanvasPosterImage
             src={`${mediaUrl(visibleVersion || data.asset_version_id, imageVariant)}&refresh=${mediaRevision}`}
-            loading="lazy"
-            decoding="async"
+            poster={`${mediaUrl(visibleVersion || data.asset_version_id, data.kind === "audio" ? "waveform" : "thumbnail")}&refresh=${mediaRevision}`}
             className={
               data.kind === "audio" ? "audio-waveform-image" : undefined
             }
             alt={data.title || "媒体素材"}
-            draggable={false}
             onError={() => setFailed(true)}
           />
         ) : !data.asset_version_id && data.generation ? (
@@ -859,7 +875,9 @@ function CanvasEditor({
     }
   });
   const [recoverableDraft, setRecoverableDraft] = useState<string | null>(null);
-  const [nodes, setNodes] = useState<CanvasNode[]>([]);
+  const [nodeSet, setNodeSet] = useState(() => indexCanvasNodes<CanvasNode>([]));
+  const { nodes, contentNodes } = nodeSet;
+  const nodeSetRef = useRef(nodeSet);
   const [edges, setEdges] = useState<Edge[]>([]);
   const guideStorageKey = `manju:beginner-guide:${project.id}`;
   const [guideProgress, setGuideProgress] = useState<{ imageId?: string; videoId?: string }>(() => {
@@ -884,17 +902,17 @@ function CanvasEditor({
   const frameComparisonSources = useMemo<FrameComparisonSources | null>(() => {
     if (!frameComparison) return null;
     const { original_node_id, remake_node_id, fps, first_master_frame, frame_count } = frameComparison;
-    const original = nodes.find((node) => node.id === original_node_id && node.data.kind === "video");
-    const remake = nodes.find((node) => node.id === remake_node_id && node.data.kind === "video");
+    const original = contentNodes.find((node) => node.id === original_node_id && node.data.kind === "video");
+    const remake = contentNodes.find((node) => node.id === remake_node_id && node.data.kind === "video");
     if (!original?.data.asset_version_id || !remake?.data.asset_version_id || !Number.isFinite(fps) || fps <= 0 ||
       !Number.isSafeInteger(first_master_frame) || first_master_frame < 0 || !Number.isSafeInteger(frame_count) || frame_count < 1) return null;
     return { originalVersionId: original.data.asset_version_id, remakeVersionId: remake.data.asset_version_id,
       title: original.data.title || "", fps, firstMasterFrame: first_master_frame, frameCount: frame_count };
-  }, [frameComparison, nodes]);
+  }, [frameComparison, contentNodes]);
   const workbenchNodes = useMemo(() => {
-    const auditions = legacyVoiceAuditionIds(nodes, edges);
-    return auditions.size ? nodes.filter(node => !auditions.has(node.id)) : nodes;
-  }, [nodes, edges]);
+    const auditions = legacyVoiceAuditionIds(contentNodes, edges);
+    return auditions.size ? contentNodes.filter(node => !auditions.has(node.id)) : contentNodes;
+  }, [contentNodes, edges]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [assetPage, setAssetPage] = useState(0);
   const [assetTotal, setAssetTotal] = useState(0);
@@ -925,6 +943,39 @@ function CanvasEditor({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [movingLargeNodes, setMovingLargeNodes] = useState(false);
+  const [navigatingLargeCanvas, setNavigatingLargeCanvas] = useState(false);
+  const viewportGestureActive = useRef(false);
+  const nativePanButton = useRef<0 | 1 | null>(null);
+  useEffect(() => {
+    // React Flow's native mouse pan releases its window mousemove listener on mouseup.
+    // The release may happen in another window while this one has lost focus.
+    const release = () => {
+      const button = nativePanButton.current;
+      if (button === null) return;
+      nativePanButton.current = null;
+      window.dispatchEvent(new MouseEvent("mouseup", { button, buttons: 0, view: window, bubbles: true, cancelable: true }));
+    };
+    const move = (event: MouseEvent) => {
+      const button = nativePanButton.current;
+      if (button !== null && !(event.buttons & (button === 0 ? 1 : 4))) release();
+    };
+    const up = (event: MouseEvent) => {
+      if (nativePanButton.current === event.button) nativePanButton.current = null;
+    };
+    const cancel = (event: PointerEvent) => { if (event.pointerType === "mouse") release(); };
+    window.addEventListener("mousemove", move, true);
+    window.addEventListener("mouseup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("mousemove", move, true);
+      window.removeEventListener("mouseup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("blur", release);
+      release();
+    };
+  }, []);
   const [tool, setTool] = useState<"select" | "pan">("select");
   const spacePan = useKeyPress(covered ? null : "Space", { target: window, actInsideInputWithModifier: false });
   const panActive = tool === "pan" || spacePan;
@@ -953,6 +1004,15 @@ function CanvasEditor({
   const [showNavigator, setShowNavigator] = useState(false);
   const [showMinimap, setShowMinimap] = useState(() => { try { return localStorage.getItem("manju:canvas-minimap") !== "off"; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem("manju:canvas-minimap", showMinimap ? "on" : "off"); } catch { /* optional */ } }, [showMinimap]);
+  const [compactCanvas, setCompactCanvas] = useState(() => window.matchMedia(compactCanvasQuery).matches);
+  useEffect(() => {
+    const query = window.matchMedia(compactCanvasQuery);
+    const update = () => setCompactCanvas(query.matches);
+    query.addEventListener("change", update);
+    update();
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const minimapVisible = showMinimap && !covered && !compactCanvas && !(showInspector && showLibrary);
   /** 环形创作: screen position inside the stage plus the matching flow position. */
   const [radial, setRadial] = useState<{ x: number; y: number; flow: { x: number; y: number } } | null>(null);
   const [nodeSearch, setNodeSearch] = useState("");
@@ -1040,12 +1100,6 @@ function CanvasEditor({
   const draftKey = `${draftPrefix}:${editorSessionId}`;
   const viewKey = `manju:canvas-view:${project.id}`;
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
-  useRightButtonPan(stage, flow.getViewport, flow.setViewport, () => {
-    manualViewportSerial.current += 1;
-    closeContextMenu();
-    setEdgeMenu(null);
-    setConnectionDrop(null);
-  });
   const openFilePicker = useCallback(
     (
       position?: { x: number; y: number },
@@ -1075,10 +1129,14 @@ function CanvasEditor({
   }, []);
 
   const replace = useCallback(
-    (nextNodes: CanvasNode[], nextEdges = edgesRef.current) => {
-      nodesRef.current = nextNodes;
+    (nextNodes: CanvasNode[], nextEdges = edgesRef.current, nextSet?: CanvasNodeSet<CanvasNode>) => {
+      if (nextNodes !== nodesRef.current) {
+        const state = nextSet ?? indexCanvasNodes(nextNodes);
+        nodesRef.current = nextNodes;
+        nodeSetRef.current = state;
+        setNodeSet(state);
+      }
       edgesRef.current = nextEdges;
-      setNodes(nextNodes);
       setEdges(nextEdges);
     },
     [],
@@ -1117,6 +1175,8 @@ function CanvasEditor({
 
   const finishInteraction = useCallback(() => {
     interactingRef.current = false;
+    stage.current?.removeAttribute("data-moving-nodes");
+    setMovingLargeNodes(false);
     if (dirtyRef.current) {
       void persistDraft();
       setChangeSerial(value => value + 1);
@@ -1134,21 +1194,34 @@ function CanvasEditor({
     catch { /* Browsing does not depend on storage availability. */ }
   }, [viewKey]);
 
-  // Right-button panning reports a programmatic move end on each frame.
-  // Let the live transform run without hover effects or synchronous storage writes.
   const settleViewport = useCallback((viewport: Viewport) => {
-    if (!viewportTimer.current) {
-      stage.current?.classList.add("canvas-navigating");
+    const element = stage.current;
+    if (!element) return;
+    if (!element.classList.contains("canvas-navigating")) {
+      element.classList.add("canvas-navigating");
       setHoveredNodeId(null);
+      if (element.hasAttribute("data-large-canvas")) setNavigatingLargeCanvas(true);
     }
     clearTimeout(viewportTimer.current);
+    viewportTimer.current = undefined;
+    // A pause or a programmatic move-end from setViewport can occur mid-drag.
+    // Both pan handlers request the final settle when the pointer is released.
+    if (viewportGestureActive.current || element.classList.contains("right-button-panning")) return;
     viewportTimer.current = setTimeout(() => {
       viewportTimer.current = undefined;
       stage.current?.classList.remove("canvas-navigating");
+      setNavigatingLargeCanvas(false);
       setZoom(viewport.zoom);
       persistViewport();
     }, 100);
   }, [persistViewport]);
+
+  useRightButtonPan(stage, flow.getViewport, flow.setViewport, () => {
+    manualViewportSerial.current += 1;
+    closeContextMenu();
+    setEdgeMenu(null);
+    setConnectionDrop(null);
+  }, () => settleViewport(flow.getViewport()));
 
   const remember = useCallback(() => {
     const snapshot = {
@@ -1160,6 +1233,13 @@ function CanvasEditor({
     history.current.future = [];
     setHistorySerial((value) => value + 1);
   }, []);
+
+  const beginInteraction = useCallback(() => {
+    remember();
+    interactingRef.current = true;
+    stage.current?.setAttribute("data-moving-nodes", "");
+    if (stage.current?.hasAttribute("data-large-canvas")) setMovingLargeNodes(true);
+  }, [remember]);
 
   const edit = useCallback(
     (nextNodes: CanvasNode[], nextEdges = edgesRef.current) => {
@@ -1501,7 +1581,7 @@ function CanvasEditor({
       async (updatedNodeIds = []) => {
         updatedNodeIds.forEach((id) => generationUpdatedNodes.current.add(id));
         if (activeProjectRef.current !== project.id) return;
-        if (savingRef.current || interactingRef.current || viewportTimer.current) {
+        if (savingRef.current || interactingRef.current || stage.current?.classList.contains("canvas-navigating")) {
           clearTimeout(generationSyncTimer.current);
           generationSyncTimer.current = setTimeout(
             () => void synchronizeGeneration(),
@@ -1518,7 +1598,7 @@ function CanvasEditor({
             remote.revision <= revisionRef.current
           )
             return;
-          if (savingRef.current || interactingRef.current || viewportTimer.current) {
+          if (savingRef.current || interactingRef.current || stage.current?.classList.contains("canvas-navigating")) {
             generationSyncTimer.current = setTimeout(
               () => void synchronizeGeneration(),
               150,
@@ -2660,18 +2740,19 @@ function CanvasEditor({
 
   const onNodesChange = useCallback(
     (changes: NodeChange<CanvasNode>[]) => {
-      const byId = new Map(nodesRef.current.map(node => [node.id, node]));
+      const current = nodeSetRef.current;
       const contentChanged = changes.some(change => {
         if (change.type !== "position" && change.type !== "dimensions") return false;
-        const node = byId.get(change.id);
-        if (!node) return false;
+        const index = current.indexById.get(change.id);
+        if (index === undefined) return false;
+        const node = current.nodes[index];
         if (change.type === "position")
           return !!change.position && (change.position.x !== node.position.x || change.position.y !== node.position.y);
         return change.resizing === true && !!change.dimensions &&
           (change.dimensions.width !== dimensions(node).width || change.dimensions.height !== dimensions(node).height);
       });
-      const next = applyNodeChanges(changes, nodesRef.current);
-      replace(next);
+      const next = applyCanvasNodeChanges(current, changes);
+      replace(next.nodes, edgesRef.current, next);
       if (contentChanged) changed();
     },
     [changed, replace],
@@ -2716,11 +2797,11 @@ function CanvasEditor({
     });
     edit(nextNodes,reconnectEdge(edgesRef.current.find(item=>item.id===edge.id)||edge,connection,edgesRef.current));
   },[edit]);
-  const selected = workbenchNodes.filter((node) => node.selected);
-  const hasSelectedGroup = selected.some((node) => node.type === "group");
-  const canUngroupSelection = selected.some((node) => canUngroup(node, nodes, edges));
-  const single = selected.length === 1 ? selected[0] : null;
-  const selectedEdge = edges.find((edge) => edge.selected);
+  const selected = useMemo(() => workbenchNodes.filter(node => node.selected), [workbenchNodes]);
+  const hasSelectedGroup = useMemo(() => selected.some(node => node.type === "group"), [selected]);
+  const canUngroupSelection = useMemo(() => selected.some(node => canUngroup(node, contentNodes, edges)), [selected, contentNodes, edges]);
+  const single = selected.length === 1 ? nodes[nodeSet.indexById.get(selected[0].id)!] : null;
+  const selectedEdge = useMemo(() => edges.find(edge => edge.selected), [edges]);
   const selectedVersionId = single?.data.asset_version_id;
   const selectedImage =
     single?.type === "media" && single.data.kind === "image" ? single : null;
@@ -2729,16 +2810,16 @@ function CanvasEditor({
   const selectedVideoWorkflow = selectedVideo?.data.generation?.workflow_id;
   const selectedEnhanceWorkflow = isVideoEnhanceWorkflow(selectedVideoWorkflow) ? selectedVideoWorkflow : undefined;
   const canEnhanceSelectedVideo = !!selectedVideo && !selectedVideo.data.locked && !!(selectedVideo.data.asset_version_id || selectedVideo.data.generation);
-  const connectionDropSource = connectionDrop && nodes.find(node => node.id === connectionDrop.source);
-  const cameraEdge = selectedVideo && edges.find(edge => edge.target === selectedVideo.id && edgeRole(edge) === cameraMotionRole);
-  const selectedVideoMotion = cameraEdge ? nodes.find(node => node.id === cameraEdge.source)?.data.camera_motion : undefined;
+  const connectionDropSource = connectionDrop && nodes[nodeSet.indexById.get(connectionDrop.source)!];
+  const cameraEdge = useMemo(() => selectedVideo ? edges.find(edge => edge.target === selectedVideo.id && edgeRole(edge) === cameraMotionRole) : undefined, [edges, selectedVideo?.id]);
+  const selectedVideoMotion = cameraEdge ? nodes[nodeSet.indexById.get(cameraEdge.source)!]?.data.camera_motion : undefined;
   const selectedAudio=single?.type==="media" && single.data.kind==="audio"?single:null;
   const selectedPlayback=selectedVideo || selectedAudio;
   const composerNode = selectedImage || selectedPlayback;
   const editorExpanded = !!composerNode && (editorOpen?.id === composerNode.id
     ? editorOpen.value
     : true);
-  const activePreviewNode = mediaPreview && nodes.find(node => node.id === mediaPreview.nodeId);
+  const activePreviewNode = mediaPreview && nodes[nodeSet.indexById.get(mediaPreview.nodeId)!];
   const previewHistory = activePreviewNode ? mediaHistoryFor(activePreviewNode.data) : [];
   const previewVersions = mediaPreview
     ? [...new Set([...previewHistory.map(item => item.version_id), mediaPreview.versionId])]
@@ -2763,34 +2844,61 @@ function CanvasEditor({
     )?.focus({ preventScroll: true });
   }, [composerNode?.id, editorExpanded]);
   selectedVideoRef.current = selectedVideo?.id;
-  const roundsNodeOf = (id?: string) => id ? workbenchNodes.find(node => node.id === id) : undefined;
+  const chosenRoundsNode = useMemo(() => rounds && workbenchNodes.find(node => node.id === rounds.nodeId), [workbenchNodes, rounds]);
   /** The results tab follows the composer target unless a round was opened explicitly. */
-  const resultsNode = roundsNodeOf(rounds?.nodeId) || (composerNode && ["image", "video", "audio"].includes(composerNode.data.kind || "") ? composerNode : undefined);
-  const videoReferences:ImageReference[]=workbenchNodes.filter(node=>node.id!==selectedVideo?.id).flatMap(node=>{
-    const subject=node.data.subject;
-    const result:ImageReference[]=[];
-    if(subject){
-      subject.image_version_ids.forEach((id,index)=>result.push({id:node.id+"-image-"+index,node_id:node.id,version_id:id,title:subject.name+(index?" · "+(index+1):""),description:subject.description,source:"mention",media_type:"image",purpose:"identity"}));
-      if(subject.voice_version_id)result.push({id:node.id+"-voice",node_id:node.id,version_id:subject.voice_version_id,title:subject.name+" · 音色",source:"mention",media_type:"audio",purpose:"voice"});
-    }else if(node.type==="media" && node.data.asset_version_id)result.push({id:node.id,node_id:node.id,version_id:node.data.asset_version_id,title:node.data.title||"参考素材",source:"mention",media_type:node.data.kind as "image"|"video"|"audio"});
+  const resultsNode = chosenRoundsNode || (composerNode && ["image", "video", "audio"].includes(composerNode.data.kind || "") ? composerNode : undefined);
+  const showingRounds = panelTab === "results" && !!resultsNode;
+  const roundNodeTitles = useMemo(() => showingRounds
+    ? Object.fromEntries(contentNodes.map(node => [node.id, node.data.title || "未命名节点"]))
+    : {}, [showingRounds, contentNodes]);
+  const suggestedRoundNodes = useMemo(() => panelTab === "results" && !showingRounds
+    ? workbenchNodes.filter(node => node.type === "media" && ["image", "video", "audio"].includes(node.data.kind || "") &&
+        (node.data.generation || node.data.image_history?.length)).slice(0, 12)
+    : [], [panelTab, showingRounds, workbenchNodes]);
+  const videoReferences = useMemo<ImageReference[]>(() => {
+    if (!selectedVideo && !selectedAudio) return [];
+    const result: ImageReference[] = [];
+    for (const {id, type, data} of workbenchNodes) {
+      if (id === selectedVideo?.id || id === selectedAudio?.id) continue;
+      const subject = data.subject;
+      if (subject) {
+        if (selectedVideo) subject.image_version_ids.forEach((version, i) => result.push({
+          id: id + "-image-" + i, node_id: id, version_id: version, title: subject.name + (i ? " · " + (i + 1) : ""),
+          description: subject.description, source: "mention", media_type: "image", purpose: "identity",
+        }));
+        if (subject.voice_version_id) result.push({
+          id: id + "-voice", node_id: id, version_id: subject.voice_version_id, title: subject.name + " · 音色",
+          source: "mention", media_type: "audio", purpose: "voice",
+        });
+      } else if (type === "media" && data.asset_version_id && (selectedVideo || data.kind === "audio")) {
+        result.push({ id, node_id: id, version_id: data.asset_version_id, title: data.title || "参考素材",
+          source: "mention", media_type: data.kind as ImageReference["media_type"] });
+      }
+    }
     return result;
-  });
+  }, [workbenchNodes, selectedVideo?.id, selectedAudio?.id]);
+  const enhanceInputs = useMemo(() => selectedVideo && selectedEnhanceWorkflow ? {
+    video: resolveVideoEnhanceInput(contentNodes, edges, selectedVideo.id),
+    logo: resolveVideoEnhanceInput(contentNodes, edges, selectedVideo.id, "image"),
+  } : undefined, [contentNodes, edges, selectedVideo?.id, selectedEnhanceWorkflow]);
   const imageEditingDisabled =
     !!selectedImage?.data.locked ||
     !!selectedImage?.data.generation?.pending_submission;
   const imagePosition = composerNode
-    ? absolutePosition(composerNode, nodes)
+    ? absolutePosition(composerNode, nodes, nodeSet.indexById)
     : { x: 0, y: 0 };
   const imageSize = composerNode
     ? dimensions(composerNode)
     : { width: 264, height: 214 };
-  const workspaceStyle = workspaceRef.current && getComputedStyle(workspaceRef.current);
-  const controlInset = {
-    left: 80 + (showLibrary ? Number.parseFloat(workspaceStyle?.getPropertyValue("--library-w") || "304") + 14 : 0),
-    right: showInspector ? Number.parseFloat(workspaceStyle?.getPropertyValue("--panel-w") || "400") + 24 : 16,
-  };
-  const generationConnections: ImageReference[] = (selectedImage?.data.generation?.references || []).filter(ref => ref.source === "connection");
-  const unresolvedEdges = edges.filter(edge=>edge.target===selectedImage?.id && edgeRole(edge)==="pending");
+  const controlInset = useMemo(() => {
+    const style = (showLibrary || showInspector) && workspaceRef.current ? getComputedStyle(workspaceRef.current) : undefined;
+    return {
+      left: 80 + (showLibrary ? Number.parseFloat(style?.getPropertyValue("--library-w") || "304") + 14 : 0),
+      right: showInspector ? Number.parseFloat(style?.getPropertyValue("--panel-w") || "400") + 24 : 16,
+    };
+  }, [showLibrary, showInspector, stageDimensions.width]);
+  const generationConnections = useMemo(() => (selectedImage?.data.generation?.references || []).filter(ref => ref.source === "connection"), [selectedImage?.data.generation?.references]);
+  const unresolvedEdges = useMemo(() => selectedImage ? edges.filter(edge => edge.target === selectedImage.id && edgeRole(edge) === "pending") : [], [edges, selectedImage?.id]);
   const changeEdgeRole = (id:string, role:string) => {
     const edge=edgesRef.current.find(item=>item.id===id);
     if (!edge || edgeLocked(edge,nodesRef.current) || edgeRole(edge) === cameraMotionRole) return;
@@ -2818,7 +2926,7 @@ function CanvasEditor({
     edit([...nodesRef.current.map(node=>({...node,selected:false})),node],[...edgesRef.current,{id:uid(),source:source.id,target:id,sourceHandle:"out",targetHandle:"in",data:{role:canReference(source,node)?"reference":"relation"}}]);
     setConnectionDrop(null);
   };
-  const canvasReferences: ImageReference[] = nodes.flatMap((node) => {
+  const canvasReferences = useMemo<ImageReference[]>(() => selectedImage ? contentNodes.flatMap((node) => {
     if (node.id === selectedImage?.id) return [];
     if (node.type === "subject" && node.data.subject) {
       const subject = node.data.subject;
@@ -2840,34 +2948,35 @@ function CanvasEditor({
           },
         ]
       : [];
-  });
+  }) : [], [contentNodes, selectedImage?.id]);
+  const hasImageSelection = !!selectedImage;
+  const imageSources = useMemo(() => {
+    const images: Record<string, string[]> = Object.create(null);
+    const descriptions: Record<string, string> = Object.create(null);
+    const versions: Record<string, string> = Object.create(null);
+    if (hasImageSelection) {
+      for (const {id, data} of contentNodes) {
+        images[id] = data.subject?.image_version_ids ?? (data.asset_version_id ? [data.asset_version_id] : []);
+        if (data.subject) descriptions[id] = data.subject.description;
+        if (data.asset_version_id) versions[id] = data.asset_version_id;
+      }
+    }
+    return { images, descriptions, versions };
+  }, [contentNodes, hasImageSelection]);
   const edgePresentation = useRef(new Map<string, { source: Edge; signature: string; rendered: Edge }>());
   const previousEdges = useRef<Edge[]>([]);
-  const displayedEdges = useMemo(() => {
-    const byId = new Map(nodes.map(node => [node.id, node]));
-    const images = new Set(
-      nodes
-        .filter((node) => node.type === "media" && (node.data.kind === "image" || node.data.kind === "video" || node.data.kind === "audio"))
-        .map((node) => node.id),
-    );
-    const imageSources = new Set(
-      nodes
-        .filter(
-          (node) => (isImageReferenceNode(node) || node.type==="media") && node.data.asset_version_id,
-        )
-        .map((node) => node.id),
-    );
-    const selectedNodes = new Set(
-      nodes.filter((node) => node.selected).map((node) => node.id),
-    );
+  const baseEdges = useMemo(() => {
     const cache = new Map<string, { source: Edge; signature: string; rendered: Edge }>();
     const result = edges.map((edge) => {
+      const source = contentNodes[nodeSet.indexById.get(edge.source)!];
+      const target = contentNodes[nodeSet.indexById.get(edge.target)!];
+      const kind = target?.data.kind;
       const cameraMotion = edgeRole(edge) === cameraMotionRole;
-      const reference =
-        edgeRole(edge)==="reference" && imageSources.has(edge.source) && images.has(edge.target);
-      const active = edge.selected || selectedNodes.has(edge.target) || hoveredNodeId === edge.target;
-      const locked = !!(byId.get(edge.source)?.data.locked || byId.get(edge.target)?.data.locked);
-      const kind = byId.get(edge.target)?.data.kind;
+      const reference = edgeRole(edge) === "reference" && !!source?.data.asset_version_id &&
+        (isImageReferenceNode(source) || source.type === "media") && target?.type === "media" &&
+        (kind === "image" || kind === "video" || kind === "audio");
+      const active = edge.selected || target?.selected;
+      const locked = !!(source?.data.locked || target?.data.locked);
       const signature = `${cameraMotion}:${reference}:${!!active}:${locked}:${kind}`;
       const previous = edgePresentation.current.get(edge.id);
       if (previous?.source === edge && previous.signature === signature) {
@@ -2880,7 +2989,7 @@ function CanvasEditor({
         data: { ...edge.data, showFlow: !!active },
         animated: false,
         reconnectable: !locked,
-        zIndex: edge.selected ? 1001 : 0,
+        zIndex: edge.selected ? 1 : 0,
         deletable: !locked,
         label: edge.label || (cameraMotion ? "运镜" : edgeRole(edge)==="pending" ? "用途待确认" : reference ? (kind==="audio"?"音色参考":kind==="video"?"素材参考":"图片参考") : ""),
         className: `${edge.className || ""} canvas-connection-edge ${cameraMotion ? "canvas-camera-edge" : reference ? "canvas-reference-edge" : ""} ${active ? "is-active-connection" : ""}`,
@@ -2899,7 +3008,28 @@ function CanvasEditor({
     if (result.length === previousEdges.current.length && result.every((edge, index) => edge === previousEdges.current[index])) return previousEdges.current;
     previousEdges.current = result;
     return result;
-  }, [edges, nodes, hoveredNodeId]);
+  }, [edges, contentNodes, nodeSet.indexById]);
+  const incomingEdgeIndices = useMemo(() => {
+    const byTarget = new Map<string, number[]>();
+    edges.forEach((edge, index) => {
+      const incoming = byTarget.get(edge.target);
+      if (incoming) incoming.push(index);
+      else byTarget.set(edge.target, [index]);
+    });
+    return byTarget;
+  }, [edges]);
+  const displayedEdges = useMemo(() => {
+    const incoming = hoveredNodeId ? incomingEdgeIndices.get(hoveredNodeId) : undefined;
+    if (!incoming?.length) return baseEdges;
+    let result = baseEdges;
+    for (const index of incoming) {
+      const edge = baseEdges[index];
+      if (edge.data?.showFlow) continue;
+      if (result === baseEdges) result = baseEdges.slice();
+      result[index] = { ...edge, data: { ...edge.data, showFlow: true }, className: edge.className + " is-active-connection" };
+    }
+    return result;
+  }, [baseEdges, hoveredNodeId, incomingEdgeIndices]);
 
   const updateGenerationDraft = useCallback(
     (draft: GenerationDraft) => {
@@ -3036,15 +3166,15 @@ function CanvasEditor({
     [project.id, remember, updateData, onAssetsChange],
   );
   const nodePresentation = useRef(new Map<string, { source: CanvasNode; hidden: boolean; picking: string; rendered: CanvasNode }>());
-  const displayedNodes = useMemo(() => {
-    const byId = new Map(nodes.map(node => [node.id, node]));
+  const nodeLayers = useMemo(() => canvasNodeLayers(workbenchNodes), [workbenchNodes]);
+  const nodeTemplates = useMemo(() => {
     const collapsedParents = new Map<string, boolean>();
     const insideCollapsed = (node: CanvasNode, visiting = new Set<string>()): boolean => {
       if (!node.parentId || visiting.has(node.id)) return false;
       const cached = collapsedParents.get(node.id);
       if (cached !== undefined) return cached;
       visiting.add(node.id);
-      const parent = byId.get(node.parentId);
+      const parent = contentNodes[nodeSet.indexById.get(node.parentId)!];
       const hidden = !!parent && (!!(parent.type === "group" && parent.data.collapsed) || insideCollapsed(parent, visiting));
       collapsedParents.set(node.id, hidden);
       return hidden;
@@ -3054,8 +3184,9 @@ function CanvasEditor({
     const result = workbenchNodes.map((node) => {
       const hidden = !!node.hidden || !!node.data.production_settings || insideCollapsed(node);
       const draggable = !node.data.locked && !canvasPick && !panActive;
+      const layer = nodeLayers.get(node.id)!;
       const previous = nodePresentation.current.get(node.id);
-      if (previous?.source === node && previous.hidden === hidden && previous.picking === picking && previous.rendered.draggable === draggable) {
+      if (previous?.source === node && previous.hidden === hidden && previous.picking === picking && previous.rendered.draggable === draggable && previous.rendered.zIndex === layer) {
         cache.set(node.id, previous);
         return previous.rendered;
       }
@@ -3063,21 +3194,28 @@ function CanvasEditor({
       const rendered: CanvasNode = {
         ...node,
         hidden,
+        zIndex: layer,
         className:[node.className,canvasPick && (canvasPick.kind==="image" ? !!node.data.asset_version_id && (node.type==="subject" || node.data.kind==="image") : node.data.kind==="audio" || !!node.data.subject?.voice_version_id) ? "canvas-pick-compatible":""].filter(Boolean).join(" "),
         draggable,
         connectable: !node.data.locked,
         width: collapsed ? 260 : node.width,
         height: collapsed ? 54 : node.height,
-        style: collapsed
-          ? { ...node.style, width: 260, height: 54 }
-          : node.style,
+        // A child normally inherits a minimum z from its parent. Keep its actual
+        // DOM layer on the correct side of the wires, including for imported nodes.
+        style: { ...node.style, zIndex: layer, ...(collapsed && { width: 260, height: 54 }) },
       };
       cache.set(node.id, { source: node, hidden, picking, rendered });
       return rendered;
     });
     nodePresentation.current = cache;
-    return result;
-  }, [nodes, workbenchNodes, canvasPick, panActive]);
+    return { nodes: result, indexById: new Map(result.map((node, index) => [node.id, index])) };
+  }, [contentNodes, nodeSet.indexById, workbenchNodes, nodeLayers, canvasPick, panActive]);
+  const previousProjection = useRef<ReturnType<typeof projectCanvasGeometry<CanvasNode>>>(undefined);
+  const displayedNodes = useMemo(() => {
+    const projection = projectCanvasGeometry(nodeSet, nodeTemplates, previousProjection.current);
+    previousProjection.current = projection;
+    return projection.nodes;
+  }, [nodeSet, nodeTemplates]);
   const actions: CanvasActions = useMemo(
     () => ({
       projectId: project.id,
@@ -3095,10 +3233,7 @@ function CanvasEditor({
         const node = nodesRef.current.find((item) => item.id === id);
         if (node) updateData(id, { collapsed: !node.data.collapsed });
       },
-      resizeStart: () => {
-        remember();
-        interactingRef.current = true;
-      },
+      resizeStart: beginInteraction,
       resizeEnd: finishInteraction,
     }),
     [
@@ -3112,6 +3247,7 @@ function CanvasEditor({
       remember,
       updateData,
       changed,
+      beginInteraction,
       finishInteraction,
     ],
   );
@@ -3417,7 +3553,7 @@ function CanvasEditor({
     const refs=node.data.generation?.references||[];
     const changes=refs.flatMap((ref,index)=>{
       if(!ref.node_id)return [];
-      const source=nodes.find(item=>item.id===ref.node_id);
+      const source=nodes[nodeSet.indexById.get(ref.node_id)!];
       if(!source)return [{ref,index,missing:true,next:undefined}];
       const audio=ref.media_type==="audio" || node.data.kind==="audio";
       const versions=source.data.subject ? (audio?[source.data.subject.voice_version_id].filter(Boolean):source.data.subject.image_version_ids) : [source.data.asset_version_id];
@@ -3456,7 +3592,7 @@ function CanvasEditor({
     }
   };
 
-  const openContextMenu = (
+  const openContextMenu = useCallback((
     event: React.MouseEvent | MouseEvent,
     node?: CanvasNode,
   ) => {
@@ -3492,7 +3628,95 @@ function CanvasEditor({
       }),
       kind: node ? "node" : "pane",
     });
-  };
+  }, [flow, loading, replace]);
+
+  const composerNodeId = composerNode?.id;
+  const onNodeClick = useCallback<NodeMouseHandler<CanvasNode>>((event, node) => {
+    if (canvasPick) {
+      const options = getCanvasMedia().filter(item => item.node_id === node.id && item.kind === canvasPick.kind);
+      if (options.length === 1) {
+        canvasPick.onChoose(options[0]);
+        setCanvasPick(null);
+      } else if (options.length > 1) setPickOptions(options);
+      else setNotice("请选择包含对应素材的卡片。");
+      return;
+    }
+    closeContextMenu();
+    if (node.type === "media" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      if (node.id !== composerNodeId || !editorExpanded) promptFocusIntent.current = node.id;
+      setEditorOpen({ id: node.id, value: true });
+    }
+  }, [canvasPick, closeContextMenu, composerNodeId, editorExpanded, getCanvasMedia]);
+
+  const onNodeDoubleClick = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => {
+    if (node.data.generation?.workflow_id === "builtin-latentsync15-local") {
+      void flushCanvas().then(() => {
+        setLipSyncNodeId(node.id);
+        setShowLipSync(true);
+      }).catch(error => setNotice(errorText(error)));
+      return;
+    }
+    if (node.type === "media") {
+      if (node.data.asset_version_id) openMedia(node.id, node.data.asset_version_id);
+      else if (node.data.generation) setEditorOpen({ id: node.id, value: true });
+    }
+    if (node.data.shot) void flushCanvas().then(() => setShowProduction(true)).catch(error => setNotice(errorText(error)));
+  }, [flushCanvas, openMedia]);
+
+  const onNodeMouseEnter = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => {
+    if (!stage.current?.matches(".canvas-navigating, .right-button-panning, [data-panning], [data-moving-nodes]")) {
+      setHoveredNodeId(node.id);
+    }
+  }, []);
+  const onNodeMouseLeave = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => {
+    setHoveredNodeId(current => current === node.id ? null : current);
+  }, []);
+
+  const onEdgeContextMenu = useCallback<EdgeMouseHandler>((event, edge) => {
+    event.preventDefault();
+    setEdgeMenu({ x: event.clientX, y: event.clientY, id: edge.id });
+  }, []);
+  const onReconnectStart = useCallback((_: React.MouseEvent, edge: Edge) => {
+    reconnectingEdge.current = edge;
+  }, []);
+  const onReconnectEnd = useCallback(() => { reconnectingEdge.current = null; }, []);
+  const onConnectEnd = useCallback<OnConnectEnd>((event, state) => {
+    if (state.isValid || !state.fromNode || state.fromHandle?.type !== "source" || state.fromNode.data.locked) return;
+    if (!(event.target instanceof Element) || !event.target.closest(".react-flow__pane")) return;
+    const point = "changedTouches" in event ? event.changedTouches[0] : event;
+    setConnectionDrop({ x: point.clientX, y: point.clientY, source: state.fromNode.id });
+  }, []);
+  const isValidConnection = useCallback<IsValidConnection>((connection) => {
+    const source = nodesRef.current.find(node => node.id === connection.source);
+    const target = nodesRef.current.find(node => node.id === connection.target);
+    return canConnectCanvasNodes(source, target, edgesRef.current, nodesRef.current, reconnectingEdge.current);
+  }, []);
+
+  const onMoveStart = useCallback<OnMoveStart>((event) => {
+    if (event) {
+      if (event.type === "mousedown" && event instanceof MouseEvent && (event.button === 0 || event.button === 1)) {
+        nativePanButton.current = event.button;
+      }
+      viewportGestureActive.current = stage.current?.hasAttribute("data-large-canvas") === true;
+      manualViewportSerial.current += 1;
+      closeContextMenu();
+    }
+  }, [closeContextMenu]);
+  const onMove = useCallback<OnMove>((event, viewport) => {
+    if (event?.type === "mousemove" || event?.type === "touchmove") {
+      stage.current?.toggleAttribute("data-panning", true);
+    }
+    settleViewport(viewport);
+  }, [settleViewport]);
+  const onMoveEnd = useCallback<OnMove>((event, viewport) => {
+    if (event && nativePanButton.current === null) {
+      viewportGestureActive.current = false;
+      stage.current?.removeAttribute("data-panning");
+    }
+    if (!loading) pendingViewport.current = viewport;
+    settleViewport(viewport);
+  }, [loading, settleViewport]);
+
   const createEmptyGroup = (position: { x: number; y: number }) =>
     edit([
       ...nodesRef.current.map((node) => ({ ...node, selected: false })),
@@ -3789,6 +4013,7 @@ function CanvasEditor({
     { id: "import", label: "导入", icon: <Upload size={19} />, run: at => openFilePicker(at) },
   ];
 
+  const largeCanvas = guideConnectionNodes.length > maxUnculledNodes || displayedEdges.length > maxUnculledEdges;
   return (
     <div className="canvas-workspace" ref={workspaceRef} data-covered={covered ? "true" : undefined} data-history={historySerial} data-panel={showInspector ? "open" : "closed"} data-library={showLibrary ? "open" : "closed"}>
       {frameComparison && <FrameComparison
@@ -4041,6 +4266,7 @@ function CanvasEditor({
 
         <main
           className={`canvas-stage ${zoom<0.55?"is-overview":""} ${dragOver ? "is-drag-over" : ""} ${panActive ? "is-pan-mode" : ""}`}
+          data-large-canvas={largeCanvas || undefined}
           data-dragging-cards={composerNode?.dragging || undefined}
           ref={stage}
           style={{"--port-size":String(Math.max(22,24/zoom))+"px"} as React.CSSProperties}
@@ -4098,125 +4324,74 @@ function CanvasEditor({
         >
           <MediaRevisions.Provider value={mediaRevisions}>
             <Actions.Provider value={actions}>
-              <ReactFlow<CanvasNode>
-                onlyRenderVisibleElements={guideConnectionNodes.length > maxUnculledNodes || displayedEdges.length > maxUnculledEdges}
-                reconnectRadius={Math.max(12,14/zoom)}
-                elevateEdgesOnSelect
-                nodes={guideConnectionNodes}
-                edges={displayedEdges}
-                nodeTypes={nodeTypes}
-                edgeTypes={edgeTypes}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onNodeContextMenu={(event, node) =>
-                  openContextMenu(event, node)
-                }
-                onPaneContextMenu={(event) => openContextMenu(event)}
-                onNodeClick={(event,node) => {
-                  if(canvasPick){const options=getCanvasMedia().filter(item=>item.node_id===node.id && item.kind===canvasPick.kind);if(options.length===1){canvasPick.onChoose(options[0]);setCanvasPick(null);}else if(options.length>1)setPickOptions(options);else setNotice("请选择包含对应素材的卡片。");return;}
-                  closeContextMenu();
-                  if (node.type === "media" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
-                    if (node.id !== composerNode?.id || !editorExpanded) promptFocusIntent.current = node.id;
-                    setEditorOpen({ id: node.id, value: true });
-                  }
-                }}
-                onPaneClick={closeContextMenu}
-                onConnect={onConnect}
-                onReconnectStart={(_,edge)=>{reconnectingEdge.current=edge;}}
-                onReconnectEnd={()=>{reconnectingEdge.current=null;}}
-                onReconnect={reconnectCanvasEdge}
-                onEdgeContextMenu={(event,edge)=>{event.preventDefault();setEdgeMenu({x:event.clientX,y:event.clientY,id:edge.id});}}
-                onConnectEnd={(event,state)=>{
-                  if (state.isValid || !state.fromNode || state.fromHandle?.type!=="source") return;
-                  if (!(event.target instanceof Element) || !event.target.closest(".react-flow__pane")) return;
-                  const point="changedTouches" in event ? event.changedTouches[0] : event;
-                  if (!state.fromNode.data.locked) setConnectionDrop({x:point.clientX,y:point.clientY,source:state.fromNode.id});
-                }}
-                isValidConnection={connection=>{
-                  const source=nodesRef.current.find(node=>node.id===connection.source),target=nodesRef.current.find(node=>node.id===connection.target);
-                  return canConnectCanvasNodes(source, target, edgesRef.current, nodesRef.current, reconnectingEdge.current);
-                }}
-                defaultEdgeOptions={{
-                  type: "default",
-                  labelStyle: { fontSize: 11 },
-                }}
-                connectionLineType={ConnectionLineType.Bezier}
-                connectionLineStyle={{ stroke: "var(--accent-strong)", strokeWidth: 2 }}
-                connectOnClick
-                connectionRadius={24}
-                onNodeMouseEnter={(_, node) => {
-                  if (!viewportTimer.current && !stage.current?.classList.contains("right-button-panning")) {
-                    setHoveredNodeId(node.id);
-                  }
-                }}
-                onNodeMouseLeave={(_, node) =>
-                  setHoveredNodeId((current) =>
-                    current === node.id ? null : current,
-                  )
-                }
-                onNodeDragStart={() => {
-                  remember();
-                  interactingRef.current = true;
-                }}
-                onNodeDragStop={finishInteraction}
-                onSelectionDragStart={() => {
-                  remember();
-                  interactingRef.current = true;
-                }}
-                onSelectionDragStop={finishInteraction}
-                onNodeDoubleClick={(_, node) => {
-                  if(node.data.generation?.workflow_id==='builtin-latentsync15-local'){void flushCanvas().then(()=>{setLipSyncNodeId(node.id);setShowLipSync(true);}).catch(error=>setNotice(errorText(error)));return;}
-                  if (node.type === "media") {
-                    if (node.data.asset_version_id) openMedia(node.id, node.data.asset_version_id);
-                    else if (node.data.generation) setEditorOpen({ id: node.id, value: true });
-                  }
-                  if(node.data.shot)void flushCanvas().then(()=>setShowProduction(true)).catch(error=>setNotice(errorText(error)));
-                }}
-                onMoveStart={(event) => {
-                  if (event) {
-                    manualViewportSerial.current += 1;
-                    closeContextMenu();
-                  }
-                }}
-                onMoveEnd={(event, viewport) => {
-                  if (event) stage.current?.removeAttribute("data-panning");
-                  if (!loading) pendingViewport.current = viewport;
-                  settleViewport(viewport);
-                }}
-                onMove={(event, viewport) => {
-                  if (event?.type === "mousemove" || event?.type === "touchmove") {
-                    stage.current?.toggleAttribute("data-panning", true);
-                  }
-                  settleViewport(viewport);
-                }}
-                defaultViewport={initialViewport}
-                minZoom={0.12}
-                maxZoom={8}
-                deleteKeyCode={null}
-                selectionOnDrag={!panActive}
-                panOnDrag={panActive ? true : [1]}
-                panOnScroll={false}
-                zoomOnScroll
-                zoomOnPinch
-                selectionMode={SelectionMode.Partial}
-                multiSelectionKeyCode={covered ? null : ["Shift", "Control", "Meta"]}
-                panActivationKeyCode={covered ? null : "Space"}
-                selectionKeyCode={covered ? null : undefined}
-                zoomActivationKeyCode={covered ? null : undefined}
-                disableKeyboardA11y={covered}
-                zoomOnDoubleClick={false}
-                colorMode={palette === "pearl" ? "light" : "dark"}
-                proOptions={{ hideAttribution: true }}
-                elevateNodesOnSelect={false}
-              >
-                <Background
-                  id="table-dots"
-                  variant={BackgroundVariant.Dots}
-                  color="var(--canvas-grid)"
-                  gap={22}
-                  size={1.8}
-                />
-              </ReactFlow>
+              <CanvasNearbyPreviews projectId={project.id} enabled={largeCanvas && !covered} contentNodes={workbenchNodes} revisions={mediaRevisions}>
+              <CanvasEdgeViewport moving={largeCanvas && (movingLargeNodes || navigatingLargeCanvas)}>
+                <ReactFlow<CanvasNode>
+                  onlyRenderVisibleElements={largeCanvas}
+                  reconnectRadius={Math.max(12,14/zoom)}
+                  zIndexMode="manual"
+                  nodes={guideConnectionNodes}
+                  edges={displayedEdges}
+                  nodeTypes={nodeTypes}
+                  edgeTypes={edgeTypes}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onNodeContextMenu={openContextMenu}
+                  onPaneContextMenu={openContextMenu}
+                  onNodeClick={onNodeClick}
+                  onPaneClick={closeContextMenu}
+                  onConnect={onConnect}
+                  onReconnectStart={onReconnectStart}
+                  onReconnectEnd={onReconnectEnd}
+                  onReconnect={reconnectCanvasEdge}
+                  onEdgeContextMenu={onEdgeContextMenu}
+                  onConnectEnd={onConnectEnd}
+                  isValidConnection={isValidConnection}
+                  defaultEdgeOptions={defaultEdgeOptions}
+                  connectionLineType={ConnectionLineType.Bezier}
+                  connectionLineStyle={connectionLineStyle}
+                  connectOnClick
+                  connectionRadius={24}
+                  onNodeMouseEnter={onNodeMouseEnter}
+                  onNodeMouseLeave={onNodeMouseLeave}
+                  onNodeDragStart={beginInteraction}
+                  onNodeDragStop={finishInteraction}
+                  onSelectionDragStart={beginInteraction}
+                  onSelectionDragStop={finishInteraction}
+                  onNodeDoubleClick={onNodeDoubleClick}
+                  onMoveStart={onMoveStart}
+                  onMoveEnd={onMoveEnd}
+                  onMove={onMove}
+                  defaultViewport={initialViewport}
+                  minZoom={0.12}
+                  maxZoom={8}
+                  deleteKeyCode={null}
+                  selectionOnDrag={!panActive}
+                  panOnDrag={panActive ? true : middleButtonPan}
+                  panOnScroll={false}
+                  zoomOnScroll
+                  zoomOnPinch
+                  selectionMode={SelectionMode.Partial}
+                  multiSelectionKeyCode={covered ? null : multiSelectionKeys}
+                  panActivationKeyCode={covered ? null : "Space"}
+                  selectionKeyCode={covered ? null : undefined}
+                  zoomActivationKeyCode={covered ? null : undefined}
+                  disableKeyboardA11y={covered}
+                  zoomOnDoubleClick={false}
+                  colorMode={palette === "pearl" ? "light" : "dark"}
+                  proOptions={flowProOptions}
+                  elevateNodesOnSelect={false}
+                >
+                  <Background
+                    id="table-dots"
+                    variant={BackgroundVariant.Dots}
+                    color="var(--canvas-grid)"
+                    gap={22}
+                    size={1.8}
+                  />
+                </ReactFlow>
+              </CanvasEdgeViewport>
+              </CanvasNearbyPreviews>
             </Actions.Provider>
           </MediaRevisions.Provider>
           {guideEnabled && !loading && !loadError && (
@@ -4340,9 +4515,9 @@ function CanvasEditor({
                         workflowId={selectedEnhanceWorkflow}
                         draft={selectedVideo.data.generation}
                         locked={selectedVideo.data.locked}
-                        input={resolveVideoEnhanceInput(nodes, edges, selectedVideo.id)}
+                        input={enhanceInputs?.video}
                         getInput={() => resolveVideoEnhanceInput(nodesRef.current, edgesRef.current, selectedVideo.id)}
-                        logo={resolveVideoEnhanceInput(nodes, edges, selectedVideo.id, "image")}
+                        logo={enhanceInputs?.logo}
                         getLogo={() => resolveVideoEnhanceInput(nodesRef.current, edgesRef.current, selectedVideo.id, "image")}
                         mediaRevisions={mediaRevisions}
                         onPreview={onPreview}
@@ -4360,7 +4535,7 @@ function CanvasEditor({
                   </div>
                 )}
                 {selectedVideo?.data.generation?.workflow_id==='builtin-latentsync15-local' && <section className="video-composer dock-lipsync" aria-label="口型节点"><strong>LatentSync · 口型同步</strong><p>此卡片保存视频、配音与人脸定位参数。</p><button className="button secondary" onClick={()=>void flushCanvas().then(()=>{setLipSyncNodeId(selectedVideo.id);setShowLipSync(true);}).catch(error=>setNotice(errorText(error)))}>编辑口型节点</button></section>}
-                {selectedAudio && <div className="canvas-av-composer">{referenceChanges(selectedAudio)}<AudioComposer key={selectedAudio.id} projectId={project.id} nodeId={selectedAudio.id} draft={selectedAudio.data.generation} locked={selectedAudio.data.locked} canvasReferences={videoReferences.filter(r=>r.media_type==="audio"&&r.node_id!==selectedAudio.id)} onChange={draft=>updateData(selectedAudio.id,{generation:draft})} onBeginEdit={remember} onBeforeSubmit={flushCanvas} onRemoveConnections={ids=>edit(nodesRef.current,edgesRef.current.filter(edge=>!ids.includes(edge.id)||edgeLocked(edge,nodesRef.current)))} onAssetsChange={onAssetsChange}/></div>}
+                {selectedAudio && <div className="canvas-av-composer">{referenceChanges(selectedAudio)}<AudioComposer key={selectedAudio.id} projectId={project.id} nodeId={selectedAudio.id} draft={selectedAudio.data.generation} locked={selectedAudio.data.locked} canvasReferences={videoReferences} onChange={draft=>updateData(selectedAudio.id,{generation:draft})} onBeginEdit={remember} onBeforeSubmit={flushCanvas} onRemoveConnections={ids=>edit(nodesRef.current,edgesRef.current.filter(edge=>!ids.includes(edge.id)||edgeLocked(edge,nodesRef.current)))} onAssetsChange={onAssetsChange}/></div>}
                 {selectedImage && (
                   <GenerationComposer
                     key={selectedImage.id}
@@ -4379,9 +4554,9 @@ function CanvasEditor({
                       updateData(selectedImage.id,{generation:{...selectedImage.data.generation!,references:(selectedImage.data.generation?.references||[]).map(ref=>(ref.id || "ref-"+ref.version_id)===(reference.id || "ref-"+reference.version_id) ? {...ref,id:ref.id || "ref-"+ref.version_id,version_id:ref.source!=="connection" && source.data.subject?.image_version_ids.includes(ref.version_id) ? ref.version_id : source.data.asset_version_id!,description:source.data.subject?.description || ref.description}:ref)}});
                     }}
                     canvasReferences={canvasReferences}
-                    sourceImages={Object.fromEntries(nodes.map(node=>[node.id,node.data.subject?.image_version_ids || [node.data.asset_version_id].filter(Boolean) as string[]]))}
-                    sourceDescriptions={Object.fromEntries(nodes.filter(node=>node.data.subject).map(node=>[node.id,node.data.subject!.description]))}
-                    sourceVersions={Object.fromEntries(nodes.filter(node=>node.data.asset_version_id).map(node=>[node.id,node.data.asset_version_id!]))}
+                    sourceImages={imageSources.images}
+                    sourceDescriptions={imageSources.descriptions}
+                    sourceVersions={imageSources.versions}
                     locked={!!selectedImage.data.locked}
                     position={{
                       x: imagePosition.x + imageSize.width + 90,
@@ -4490,9 +4665,9 @@ function CanvasEditor({
 
           {/* 视窗仪 · view kit: zoom, fit, search, minimap */}
           <div className="canvas-viewkit nodrag nopan" onPointerDown={event => event.stopPropagation()}>
-            {showMinimap && (
-              <MiniMap className="canvas-minimap" pannable zoomable ariaLabel="画布缩略图" nodeBorderRadius={6}
-                nodeClassName={node => (node.data as CanvasData | undefined)?.kind === "image" || (node.data as CanvasData | undefined)?.kind === "video" ? "is-media" : "is-plain"} />
+            {minimapVisible && (
+              <MiniMap<CanvasNode> className="canvas-minimap" pannable zoomable ariaLabel="画布缩略图" nodeBorderRadius={6}
+                nodeClassName={minimapNodeClass} />
             )}
             <div className="viewkit-bar" role="toolbar" aria-label="视图">
               <button className="spine-btn" data-tip="搜索画布节点" aria-label="搜索画布节点" aria-expanded={showNavigator} onClick={() => setShowNavigator(value => !value)}><Search size={16} /></button>
@@ -4555,7 +4730,7 @@ function CanvasEditor({
                 refillOf: resultsNode.data.generation?.refill_of?.job_id, roundLinks: resultsNode.data.generation?.round_links,
               }}
               highlightVersion={rounds?.nodeId === resultsNode.id ? rounds.version : undefined}
-              nodeTitles={Object.fromEntries(nodes.map(node => [node.id, node.data.title || "未命名节点"]))}
+              nodeTitles={roundNodeTitles}
               onRefill={(job, seed) => void refillRound(job, seed)}
               onAdopt={(versionId) => adoptVersion(resultsNode.id, versionId, resultsNode.data.image_history?.find(item => item.version_id === versionId)?.job_id)}
               onUseAsReference={(versionId) => useVersionAsReference(resultsNode.id, versionId)}
@@ -4569,7 +4744,7 @@ function CanvasEditor({
               <span className="panel-empty-word">Select</span>
               <p>选中一张生成卡片，<br />这里按轮次列出它每一次提交和候选结果。</p>
               <div className="panel-empty-list">
-                {workbenchNodes.filter(node => node.type === "media" && ["image", "video", "audio"].includes(node.data.kind || "") && (node.data.generation || node.data.image_history?.length)).slice(0, 12).map(node => (
+                {suggestedRoundNodes.map(node => (
                   <button key={node.id} className="chip" onClick={() => { locateNode(node.id); openRounds(node.id); }}>{node.data.title || "未命名卡片"}</button>
                 ))}
               </div>

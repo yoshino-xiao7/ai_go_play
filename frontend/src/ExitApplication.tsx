@@ -90,7 +90,7 @@ export default function ExitApplication({ beforeExit, className = "canvas-small-
           <input type="checkbox" checked={stopComfy} disabled={busy} onChange={e => setStopComfy(e.target.checked)} />
           同时关闭工作台启动的 ComfyUI，释放显存
         </label>}
-        {status && !status.comfy.managed && status.comfy.status === "external" && <p className="muted">另外启动的 ComfyUI 会继续运行，可在它自己的窗口中关闭。</p>}
+        {status && !status.comfy.managed && status.comfy.status === "external" && <p className="muted">另外启动的 ComfyUI 会继续运行。需要一起关闭时，请先到“ComfyUI 本地服务”点击“停止服务”。</p>}
         {!!status?.awaiting_openai_confirmation && <p className="muted">
           有 {status.awaiting_openai_confirmation} 条 OpenAI 图片请求尚待核对。退出后会保留记录，重启也不会重新提交。
         </p>}

@@ -2,6 +2,8 @@
 @layer surface {
   /* ---------------------------------------------------------------- React Flow chrome · wires */
   .canvas-stage .react-flow__node { font-size: var(--text-md); }
+  /* Keep the edge SVGs, their labels and their invisible hit paths in one layer. */
+  .canvas-stage :is(.react-flow__edges, .react-flow__connectionline) { z-index: 0; }
   .canvas-stage.is-pan-mode :is(.react-flow__edge, .react-flow__edge-textwrapper, .react-flow__handle) { pointer-events: none; }
   /* Wires are quiet by default and take the accent only when they matter (hover, selection, live). */
   .canvas-stage { --wire: rgba(230, 226, 240, 0.36); }
@@ -117,7 +119,6 @@
   }
   .canvas-node:has(.generation-live-overlay, .generation-live-inline) { box-shadow: var(--glass-rim), 0 0 0 1px rgb(var(--accent-rgb) / 0.45), 0 0 50px -12px rgb(var(--accent-rgb) / 0.7); }
   @keyframes develop-scan { from { background-position: 0 140%; } to { background-position: 0 -40%; } }
-  .canvas-node.is-locked { opacity: 0.9; }
   .node-lock { position: absolute; right: 8px; top: 8px; z-index: 6; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--surface-glass-strong); color: var(--text-muted); }
   .is-overview .canvas-node { box-shadow: var(--shadow-1); }
   .is-overview .canvas-node.is-selected::before { animation: none; }

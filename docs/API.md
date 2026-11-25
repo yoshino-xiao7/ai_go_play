@@ -24,6 +24,10 @@ Invoke-RestMethod http://127.0.0.1:8780/api/health
 | /api/system/shutdown | 退出预检与显式确认 |
 | /api/events | SSE 变化通知 |
 
+`GET /api/comfy` 返回当前引擎的状态和队列。`POST /api/comfy/start` 的空请求体或 `{}` 沿用已保存的启动配置。当状态含 `supports_start_options: true` 时，客户端还可发送 `{"auto_discover":true}`。尚未配置时，服务会使用上次停止且可验证的外部安装，或在常用位置完整扫描到唯一安装后保存并启动。没有候选时返回 `comfy_installation_not_found`。存在多个候选或有候选但扫描未完成时，返回 `comfy_installation_ambiguous` 和候选列表。用户明确选择后可发送 `installation_path` 和可选的 `port`，一次完成保存与启动。
+
+托管实例沿用 `can_stop`。已识别的外部本机 ComfyUI 会额外返回 `external_stop_target`。客户端在用户点击停止时将这个实例标识连同 `force: false` 提交到 `POST /api/comfy/stop`，然后轮询状态直到进程退出。队列有任务或无法读取时，服务返回 HTTP 409 和 `comfy_queue_busy`。用户确认中断后，可用同一标识和 `force: true` 重试。若返回 `comfy_external_changed`，应刷新并让用户重新选择目标。旧客户端的无标识请求只作用于托管实例。
+
 `GET /api/system/shutdown` 的 `busy` 列出正在阻止退出的本地工作。`awaiting_openai_confirmation` 单独统计已提交、响应未知且本机没有执行或结果待保存的 OpenAI 图片请求。这些记录会在重启后保留。旧版服务缺少此字段，客户端仍按该服务返回的 `busy` 判断能否退出。
 
 服务不应直接暴露公网，浏览器跨站请求受来源检查。写入前读取现有文档并遵循 revision / request ID；冲突后处理差异。HTTP 成功不一定表示后台生成完成，应跟踪任务状态。

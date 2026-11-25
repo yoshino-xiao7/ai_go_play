@@ -244,14 +244,22 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
         return request.app.state.comfy.configure(body.get("installation_path"), body.get("port", 8188))
 
     @application.post("/api/comfy/start", status_code=202)
-    def comfy_start(request: Request):
-        return request.app.state.comfy.start()
+    def comfy_start(request: Request, body: dict = Body(default={})):
+        if (body.keys() - {"auto_discover", "installation_path", "port"}
+                or any(key in body and body[key] is None for key in ("installation_path", "port"))):
+            raise DomainError(422, "启动参数无效，请提供安装目录或启用自动查找。", "invalid_request")
+        return request.app.state.comfy.start(**body)
 
     @application.post("/api/comfy/stop", status_code=202)
     def comfy_stop(request: Request, body: dict = Body(default={})):
         force = body.get("force", False)
         if not isinstance(force, bool):
             raise DomainError(422, "force 参数须为布尔值。", "invalid_request")
+        if "external_stop_target" in body:
+            target = body["external_stop_target"]
+            if not isinstance(target, str) or len(target) != 64 or any(char not in "0123456789abcdef" for char in target):
+                raise DomainError(422, "请提供当前外部 ComfyUI 实例的停止标识。", "invalid_request")
+            return request.app.state.comfy.stop(force, external_stop_target=target)
         return request.app.state.comfy.stop(force)
 
     @application.get("/api/comfy/logs")

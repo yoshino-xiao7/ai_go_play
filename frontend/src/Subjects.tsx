@@ -147,7 +147,9 @@ export function SubjectEditorDialog({ docked=false, initial, projectId, canvasMe
         <footer className="modal-footer subject-editor-footer"><span>{requireImages ? "素材使用固定版本，原件保留在本地" : "保存当前主体设定"}</span><button type="button" className="button secondary" disabled={busy} onClick={close}>取消</button><button type="submit" className="button primary" disabled={busy || !draft.name.trim()}>{busy ? <LoaderCircle size={15} className="spin" /> : kindIcon(draft.kind)}{busy ? "保存中…" : saveLabel}</button></footer>
       </form>
     </Modal>
-    {picker && <SubjectMediaPicker kind={picker.kind} source={picker.source} projectId={projectId} canvasMedia={canvasMedia} onChoose={selectMedia} onClose={() => setPicker(null)} />}
+    {picker && <SubjectMediaPicker kind={picker.kind} source={picker.source} projectId={projectId} canvasMedia={canvasMedia}
+      boundVersionIds={picker.kind === "image" ? draft.image_version_ids : draft.voice_version_id ? [draft.voice_version_id] : []}
+      onChoose={selectMedia} onClose={() => setPicker(null)} />}
   </div>, document.body);
 }
 

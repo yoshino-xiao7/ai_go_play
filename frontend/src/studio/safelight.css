@@ -92,6 +92,20 @@ body { background: var(--surface-app); }
 .canvas-node.is-selected { border-color: var(--accent); box-shadow: var(--shadow-3), 0 0 0 1px var(--accent); }
 .canvas-node.is-selected::before { display: none; }
 .canvas-node:has(.generation-live-overlay, .generation-live-inline) { box-shadow: var(--shadow-3), 0 0 0 1px rgb(var(--accent-rgb) / 0.6); }
+/* Large moving graphs keep their selection borders and wire paths while their decorative layers rest. */
+.canvas-stage[data-large-canvas]:is(.canvas-navigating, .right-button-panning, [data-moving-nodes]) .canvas-node {
+  backdrop-filter: none;
+  box-shadow: none;
+  transition: none;
+}
+.canvas-stage[data-large-canvas]:is(.canvas-navigating, .right-button-panning, [data-moving-nodes]) .canvas-node::after {
+  animation-play-state: paused;
+  box-shadow: none;
+}
+.canvas-stage[data-large-canvas]:is(.canvas-navigating, .right-button-panning, [data-moving-nodes]) :is(.canvas-edge-glow, .canvas-edge-flow, .canvas-edge-tail, .canvas-edge-spark) {
+  display: none;
+  animation: none;
+}
 .media-node-poster, .media-node-poster.audio-poster { background: var(--surface-media-2); }
 /* an empty draft is not media: it keeps a light, palette-following plate so its hint stays legible */
 .media-node-poster.generation-draft-poster, .generation-draft-poster { background: var(--surface-tint); }
