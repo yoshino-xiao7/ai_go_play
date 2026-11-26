@@ -74,24 +74,32 @@ body { background: var(--surface-app); }
 
 /* ---------------------------------------------------------------- canvas */
 .canvas-stage { background: var(--canvas-bg); }
+html[data-palette="sakura"] .canvas-stage {
+  background:
+    radial-gradient(920px 520px at 50% -12%, rgba(255, 206, 224, 0.36), transparent 65%),
+    radial-gradient(720px 440px at 96% 108%, rgba(255, 214, 228, 0.28), transparent 60%),
+    var(--canvas-bg);
+}
 .canvas-stage .react-flow::after { display: none; }
-.canvas-stage.is-drag-over::after { background: none; border: 2px dashed var(--accent); padding: 0; border-radius: 8px; animation: none; -webkit-mask: none; mask: none; }
-.radial-shade { background: rgba(0, 0, 0, 0.18); }
-.radial::after { background: var(--line-strong); animation: sl-fade 160ms var(--ease-out) backwards; }
-.radial::before { background: var(--surface-raised); backdrop-filter: none; border: 1px solid var(--line); animation: sl-fade 160ms var(--ease-out) backwards; }
-.radial-core { background: var(--accent); box-shadow: none; animation: none; }
-.canvas-empty-art { background: var(--surface-tint); border-radius: 10px; }
+.canvas-stage.is-drag-over::after { background: none; border: 2px dashed var(--accent); padding: 0; border-radius: 16px; animation: none; -webkit-mask: none; mask: none; }
+.radial-shade { background: rgba(74, 38, 56, 0.12); }
+.radial::after { background: none; border: 1.5px dashed rgb(var(--accent-rgb) / 0.34); animation: sl-fade 150ms var(--ease-out) backwards; }
+.radial::before { background: var(--surface-raised); backdrop-filter: none; border: 1px solid var(--line); animation: sl-fade 150ms var(--ease-out) backwards; }
+.radial-core { background: var(--accent); box-shadow: var(--shadow-accent); animation: none; }
+.canvas-empty-art { background: var(--surface-tint); border-radius: 16px; }
 .canvas-panel::before { display: none; }
-.canvas-panel { background: var(--surface-raised); backdrop-filter: none; box-shadow: var(--shadow-3); animation: sl-from-right 200ms var(--ease-out) backwards; }
-.canvas-library { background: var(--surface-raised); backdrop-filter: none; animation: sl-from-left 200ms var(--ease-out) backwards; }
-.canvas-spine, .viewkit-bar, .canvas-viewkit .react-flow__minimap.canvas-minimap { background: var(--surface-raised); backdrop-filter: none; }
-.spine-btn.is-make:hover:not(:disabled) { background: var(--accent); box-shadow: none; }
-/* nodes: flat cards; selection is a clear accent outline, not a rotating rainbow */
-.canvas-node { background: var(--surface-raised); }
+.canvas-panel { background: var(--surface-raised); backdrop-filter: none; border-radius: 18px; box-shadow: var(--shadow-3); animation: sl-from-right 170ms var(--ease-out) backwards; }
+.canvas-library { background: var(--surface-raised); backdrop-filter: none; border-radius: 18px; animation: sl-from-left 170ms var(--ease-out) backwards; }
+.canvas-spine { background: var(--surface-raised); backdrop-filter: none; border-radius: 18px; }
+.viewkit-bar { background: var(--surface-raised); backdrop-filter: none; border-radius: var(--radius-pill); }
+.canvas-viewkit .react-flow__minimap.canvas-minimap { background: var(--surface-raised); backdrop-filter: none; border-radius: 14px; }
+.spine-btn.is-make:hover:not(:disabled) { background: var(--accent); box-shadow: var(--shadow-accent); }
+/* nodes: crisp rounded cards without heavy backdrop blur; selection uses a soft pink halo */
+.canvas-node { background: var(--surface-raised); backdrop-filter: none; border-radius: 16px; }
 .canvas-node:hover { box-shadow: var(--shadow-3); }
-.canvas-node.is-selected { border-color: var(--accent); box-shadow: var(--shadow-3), 0 0 0 1px var(--accent); }
+.canvas-node.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 10px 26px -6px rgb(var(--accent-rgb) / 0.28); }
 .canvas-node.is-selected::before { display: none; }
-.canvas-node:has(.generation-live-overlay, .generation-live-inline) { box-shadow: var(--shadow-3), 0 0 0 1px rgb(var(--accent-rgb) / 0.6); }
+.canvas-node:has(.generation-live-overlay, .generation-live-inline) { box-shadow: var(--shadow-3), 0 0 0 1.5px rgb(var(--accent-rgb) / 0.55); }
 /* Large moving graphs keep their selection borders and wire paths while their decorative layers rest. */
 .canvas-stage[data-large-canvas]:is(.canvas-navigating, .right-button-panning, [data-moving-nodes]) .canvas-node {
   backdrop-filter: none;
@@ -133,6 +141,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .timeline-clip.text { background: var(--surface-tint); color: var(--text-strong); border-color: var(--line); box-shadow: inset 3px 0 0 var(--state-warn); }
 
 /* appearance swatches show the real palettes */
+.palette-sakura .appearance-swatch i:nth-child(2) { background: #f27da6; }
 .palette-pearl .appearance-swatch i:nth-child(2) { background: #9c3d66; }
 .palette-nocturne .appearance-swatch i:nth-child(2) { background: #e58fae; }
 

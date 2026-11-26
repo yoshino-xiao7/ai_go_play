@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from "react";
 
 // Workbench appearance: colour palette and motion preference.
-// Prism ships two palettes over the same semantic tokens (studio/tokens.css):
-//   nocturne — the default: ink-black stage, holographic spectrum light;
-//   pearl    — opal daylight with the same spectrum, for bright rooms.
+// Palettes share the same semantic tokens (studio/tokens.css):
+//   sakura   — the default: soft sakura cream with strawberry-pink accents;
+//   nocturne — ink-black stage with rose-quartz accents;
+//   pearl    — opal daylight for bright rooms.
 // Motion "reduce" sets html[data-motion="off"]; "system" defers to prefers-reduced-motion.
-// Older stored values ("darkroom", "pale-pink") map onto the nearest Prism palette.
+// Older stored values ("pale-pink", "darkroom") map onto their nearest palette.
 
-export type Palette = "nocturne" | "pearl";
+export type Palette = "sakura" | "nocturne" | "pearl";
 export type MotionPreference = "system" | "reduce";
 
 const paletteKey = "manju:appearance:palette";
@@ -21,9 +22,15 @@ function write(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* Private mode: keep the in-page choice only. */ }
 }
 
+export function isLightPalette(palette: Palette): boolean {
+  return palette !== "nocturne";
+}
+
 export function currentPalette(): Palette {
   const stored = read(paletteKey);
-  return stored === "pearl" || stored === "pale-pink" ? "pearl" : "nocturne";
+  if (stored === "nocturne" || stored === "darkroom") return "nocturne";
+  if (stored === "pearl") return "pearl";
+  return "sakura";
 }
 export function currentMotion(): MotionPreference {
   return read(motionKey) === "reduce" ? "reduce" : "system";
@@ -35,7 +42,8 @@ export function applyAppearance(palette = currentPalette(), motion = currentMoti
   if (motion === "reduce") root.dataset.motion = "off";
   else delete root.dataset.motion;
   const meta = document.querySelector('meta[name="theme-color"]');
-  meta?.setAttribute("content", palette === "pearl" ? "#f6f1fa" : "#07060c");
+  const themeColor = palette === "sakura" ? "#fff6f9" : palette === "pearl" ? "#f6f1fa" : "#07060c";
+  meta?.setAttribute("content", themeColor);
 }
 
 export function setPalette(palette: Palette) {
@@ -71,7 +79,7 @@ export function onAppearanceChange(listener: () => void) {
 
 /** React subscription to the palette (e.g. React Flow's colorMode must follow it). */
 export function usePalette(): Palette {
-  return useSyncExternalStore(onAppearanceChange, currentPalette, () => "nocturne");
+  return useSyncExternalStore(onAppearanceChange, currentPalette, () => "sakura");
 }
 
 /** True when animations should be skipped (user choice or system setting). */

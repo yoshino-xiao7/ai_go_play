@@ -1,8 +1,9 @@
 /*
-  ai-go-play · VisionOS-Grade Liquid Glass Design System.
-  Multi-layer glassmorphism, physical specular refraction, and liquid light optics:
-  - Nocturne (暗室深色): Smoked obsidian liquid crystal with rose quartz refraction.
-  - Pearl (日光浅粉): Frosted opal glass with delicate rose-gold specular bevels.
+  ai-go-play · Soft Tactile Studio Design System.
+  Three palettes over the same semantic tokens:
+  - Sakura (樱花奶油 · default): Milk-white sakura cream canvas with soft strawberry-pink accents.
+  - Nocturne (暗室深色): Smoked obsidian with rose-quartz accents.
+  - Pearl (珍珠日光): Frosted opal daylight for bright rooms.
 */
 :root {
   --hue-rose: var(--accent);
@@ -29,7 +30,7 @@
   --text-2xl: 22px;
   --text-hero: clamp(28px, 3.2vw, 42px);
 
-  /* Geometry */
+  /* Geometry — soft, friendly, rounded */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -38,12 +39,12 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-capsule: 20px;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-capsule: 22px;
   --radius-pill: 9999px;
 
   /* Workspace layers */
@@ -58,26 +59,112 @@
   --z-toast: 90;
   --z-boot: 100;
 
-  /* Liquid spring transitions */
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring: cubic-bezier(0.18, 0.89, 0.32, 1.28);
-  --ease-bounce: cubic-bezier(0.18, 0.89, 0.32, 1.28);
+  /* Snappy, smooth transitions without overshoot jitter */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur-fast: 120ms;
-  --dur: 200ms;
-  --dur-slow: 320ms;
+  --dur-fast: 110ms;
+  --dur: 160ms;
+  --dur-slow: 220ms;
 
-  /* Spatial Floating Metrics */
-  --rail-w: 88px;
-  --top-h: 58px;
-  --tray-h: 52px;
-  --glass-blur: blur(28px) saturate(180%);
-  --glass-blur-heavy: blur(36px) saturate(200%);
-  --glass-blur-sm: blur(16px) saturate(160%);
+  /* Compact spatial chrome so the canvas has more breathing room */
+  --rail-w: 74px;
+  --top-h: 52px;
+  --tray-h: 44px;
+  --glass-blur: blur(18px) saturate(140%);
+  --glass-blur-heavy: blur(24px) saturate(150%);
+  --glass-blur-sm: blur(12px) saturate(130%);
 }
 
-/* ---------------------------------------------------------------- nocturne · smoked obsidian glass (default) */
+/* ---------------------------------------------------------------- sakura · sakura cream (default) */
 :root,
+html[data-palette="sakura"] {
+  --pink-0: #fff9fb;
+  --pink-1: #fff0f5;
+  --pink-2: #fdd8e6;
+  --pink-3: #f27da6;
+  --pink-4: #e86796;
+  --rose-5: #d95284;
+  --rose-6: #c03d6e;
+  --plum-0: #ffffff;
+  --plum-1: #fff9fb;
+  --plum-2: #fceef3;
+  --plum-3: #f5dce6;
+  --plum-4: #d8b2c2;
+  --plum-5: #8a6476;
+  --plum-6: #5d3b4b;
+  --plum-7: #432634;
+  --plum-8: #2e1923;
+  --plum-9: #1f1017;
+
+  --surface-app: #fff7fa;
+  --surface-sunk: #fceef3;
+  --surface-raised: #ffffff;
+  --surface-soft: #fff9fb;
+  --surface-tint: rgba(242, 125, 166, 0.10);
+  --surface-glass: rgba(255, 250, 252, 0.88);
+  --surface-glass-strong: rgba(255, 252, 254, 0.96);
+  --surface-scrim: rgba(74, 38, 56, 0.24);
+  --surface-media: #2b1f25;
+  --surface-media-2: #382831;
+
+  /* Soft sakura-tinted borders */
+  --line-soft: rgba(214, 124, 158, 0.14);
+  --line: rgba(214, 124, 158, 0.24);
+  --line-strong: rgba(204, 102, 140, 0.38);
+  --line-media: rgba(255, 240, 246, 0.16);
+  --line-glow: rgba(242, 125, 166, 0.56);
+
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 10px 28px -8px rgba(196, 98, 134, 0.18), 0 2px 8px -2px rgba(196, 98, 134, 0.08);
+  --glass-rim-subtle: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 5px 16px -4px rgba(196, 98, 134, 0.12), 0 1px 4px rgba(196, 98, 134, 0.06);
+  --glass-rim-active: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 10px 28px -6px rgba(242, 125, 166, 0.30);
+
+  /* Warm berry-cocoa ink: gentle on eyes with crisp readability */
+  --text-strong: #432634;
+  --text: #5d3b4b;
+  --text-muted: #8a6476;
+  --text-faint: #b08b9d;
+  --text-on-accent: #ffffff;
+  --text-on-media: #fff9fb;
+  --text-on-media-muted: rgba(255, 245, 249, 0.84);
+
+  /* Tender strawberry-sakura accent */
+  --accent-rgb: 242 125 166;
+  --accent: #f27da6;
+  --accent-hover: #e86796;
+  --accent-soft: rgba(242, 125, 166, 0.14);
+  --accent-strong: #df598a;
+  --accent-deep: #c44272;
+  --accent-ring: #f27da6;
+  --accent-2: #f69ab9;
+  --accent-3: #e86796;
+
+  --state-ok: #2da57a;
+  --state-ok-soft: rgba(45, 165, 122, 0.12);
+  --state-warn: #d48928;
+  --state-warn-soft: rgba(212, 137, 40, 0.13);
+  --state-bad: #e05272;
+  --state-bad-soft: rgba(224, 82, 114, 0.12);
+  --state-info: #6989e8;
+  --state-info-soft: rgba(105, 137, 232, 0.12);
+  --state-run: #e86796;
+  --state-run-soft: rgba(242, 125, 166, 0.15);
+
+  --shadow-1: 0 2px 6px rgba(196, 98, 134, 0.08);
+  --shadow-2: 0 6px 18px -4px rgba(196, 98, 134, 0.14), 0 2px 6px -2px rgba(196, 98, 134, 0.07);
+  --shadow-3: 0 14px 34px -10px rgba(186, 86, 124, 0.20), 0 4px 12px -4px rgba(186, 86, 124, 0.09);
+  --shadow-accent: 0 6px 18px -4px rgba(242, 125, 166, 0.42);
+  --glow-accent: 0 0 0 2px rgba(242, 125, 166, 0.26), 0 6px 18px -4px rgba(242, 125, 166, 0.28);
+  --focus-ring: 0 0 0 2px var(--surface-raised), 0 0 0 4px rgba(242, 125, 166, 0.55);
+
+  --canvas-bg: #fff5f8;
+  --canvas-grid: rgba(232, 134, 168, 0.28);
+  --ambient-opacity: 0.7;
+  color-scheme: light;
+}
+
+/* ---------------------------------------------------------------- nocturne · smoked obsidian glass */
 html[data-palette="nocturne"] {
   --pink-0: #1a1618;
   --pink-1: #241c20;

@@ -54,6 +54,9 @@
   .appearance-swatch i { width: 16px; height: 28px; }
   .appearance-swatch i:first-child { border-radius: 8px 0 0 8px; }
   .appearance-swatch i:last-child { border-radius: 0 8px 8px 0; }
+  .palette-sakura .appearance-swatch i:nth-child(1) { background: #fff5f8; border: 1px solid #f7cde0; }
+  .palette-sakura .appearance-swatch i:nth-child(2) { background: linear-gradient(135deg, #f8a4c2, #f27da6); }
+  .palette-sakura .appearance-swatch i:nth-child(3) { background: #5d3b4b; }
   .palette-pearl .appearance-swatch i:nth-child(1) { background: #f5f1fa; border: 1px solid #dcd1ec; }
   .palette-pearl .appearance-swatch i:nth-child(2) { background: linear-gradient(135deg, #e2559c, #6a5cff); }
   .palette-pearl .appearance-swatch i:nth-child(3) { background: #1c1230; }

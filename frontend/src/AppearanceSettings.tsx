@@ -6,8 +6,9 @@ import {
 } from "./design/appearance";
 
 const palettes: { id: Palette; name: string; note: string }[] = [
-  { id: "nocturne", name: "夜场 Nocturne", note: "墨黑舞台与全息光谱，默认配色，作品最出彩。" },
-  { id: "pearl", name: "珍珠 Pearl", note: "乳白珠光与同一组光谱，适合明亮环境。" },
+  { id: "sakura", name: "樱花奶油 Sakura", note: "奶白透淡樱花粉底与柔嫩草莓粉点缀，默认配色，清爽软糯、久看舒服。" },
+  { id: "nocturne", name: "夜场 Nocturne", note: "墨黑舞台与玫瑰石英高光，适合暗光专注审片。" },
+  { id: "pearl", name: "珍珠 Pearl", note: "中性乳白珠光，适合明亮环境。" },
 ];
 const motions: { id: MotionPreference; name: string; note: string }[] = [
   { id: "system", name: "跟随系统", note: "系统开启“减少动画”时自动减少。" },

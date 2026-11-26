@@ -115,11 +115,13 @@ export default function CommandPalette({
       if (needs && !to) continue;
       list.push({ id: `go-${label}`, group: "前往", label, keywords, icon, hint: to, run: act(() => navigate(to)) });
     }
-    const pearl = currentPalette() === "pearl";
+    const activePalette = currentPalette();
+    const nextPalette = activePalette === "sakura" ? "nocturne" : activePalette === "nocturne" ? "pearl" : "sakura";
+    const nextLabel = nextPalette === "sakura" ? "切换到 樱花奶油 Sakura" : nextPalette === "nocturne" ? "切换到 夜场 Nocturne" : "切换到 珍珠 Pearl";
     list.push(
       { id: "engine", group: "系统", label: "引擎 · ComfyUI", hint: "启动、模型、日志", keywords: "comfy engine yinqing", icon: <CircuitBoard size={17} />, run: act(openComfy) },
       { id: "tray", group: "系统", label: "显影槽", hint: "全部生成任务", keywords: "tray tasks jobs xianying", icon: <Sparkles size={17} />, run: act(toggleTray) },
-      { id: "palette", group: "系统", label: pearl ? "切换到 夜场 Nocturne" : "切换到 珍珠 Pearl", hint: "外观", keywords: "theme dark light palette", icon: pearl ? <Moon size={17} /> : <Sun size={17} />, run: act(() => setPalette(pearl ? "nocturne" : "pearl")) },
+      { id: "palette", group: "系统", label: nextLabel, hint: "外观", keywords: "theme dark light pink sakura palette", icon: nextPalette === "nocturne" ? <Moon size={17} /> : <Sun size={17} />, run: act(() => setPalette(nextPalette)) },
     );
     for (const project of [...projects].sort((a, b) => b.updated_at.localeCompare(a.updated_at))) {
       list.push({

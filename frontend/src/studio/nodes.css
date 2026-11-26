@@ -8,18 +8,19 @@
   /* Wires are quiet by default and take the accent only when they matter (hover, selection, live). */
   .canvas-stage { --wire: rgba(230, 226, 240, 0.36); }
   html[data-palette="pearl"] .canvas-stage { --wire: rgba(60, 40, 90, 0.4); }
-  .canvas-stage .react-flow__edge-path { stroke: var(--wire); stroke-width: 1.6; stroke-linecap: round; transition: stroke var(--dur), stroke-width var(--dur); }
-  .canvas-stage .canvas-edge-glow { stroke: var(--accent); stroke-width: 9; opacity: 0; pointer-events: none; transition: opacity var(--dur); }
+  html[data-palette="sakura"] .canvas-stage { --wire: rgba(212, 126, 158, 0.52); }
+  .canvas-stage .react-flow__edge-path { stroke: var(--wire); stroke-width: 1.9; stroke-linecap: round; transition: stroke var(--dur-fast), stroke-width var(--dur-fast); }
+  .canvas-stage .canvas-edge-glow { stroke: var(--accent); stroke-width: 10; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
   .canvas-stage .canvas-reference-edge .react-flow__edge-path { stroke-dasharray: 6 6; }
   .canvas-stage .canvas-camera-edge .react-flow__edge-path { stroke-dasharray: 2 6; }
   @keyframes wire-march { to { stroke-dashoffset: -22; } }
   .canvas-stage .react-flow__edge:is(.selected, :focus-visible, .is-active-connection) .react-flow__edge-path,
-  .canvas-stage:not(:where(.canvas-navigating, .right-button-panning)) .react-flow__edge:hover .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.2; }
+  .canvas-stage:not(:where(.canvas-navigating, .right-button-panning)) .react-flow__edge:hover .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.6; }
   .canvas-stage .react-flow__edge:is(.selected, :focus-visible, .is-active-connection) .canvas-edge-glow,
-  .canvas-stage:not(:where(.canvas-navigating, .right-button-panning)) .react-flow__edge:hover .canvas-edge-glow { opacity: 0.16; }
-  .canvas-stage .react-flow__edge-textbg { fill: var(--surface-raised); }
-  .canvas-stage .react-flow__edge-text { fill: var(--text-muted); font-size: 12px; }
-  .canvas-stage .react-flow__connection-path { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: 6 5; }
+  .canvas-stage:not(:where(.canvas-navigating, .right-button-panning)) .react-flow__edge:hover .canvas-edge-glow { opacity: 0.22; }
+  .canvas-stage .react-flow__edge-textbg { fill: var(--surface-raised); stroke: var(--line); stroke-width: 1; }
+  .canvas-stage .react-flow__edge-text { fill: var(--text); font-size: 11.5px; font-weight: 550; }
+  .canvas-stage .react-flow__connection-path { stroke: var(--accent); stroke-width: 2.4; stroke-dasharray: 6 5; }
   .canvas-stage .canvas-edge-spark { display: none; fill: var(--accent-deep); pointer-events: none; }
   .canvas-stage :is(.canvas-edge-flow, .canvas-edge-tail) { display: none; pointer-events: none; stroke: var(--accent-deep); stroke-linecap: round; vector-effect: non-scaling-stroke; }
   .canvas-stage .canvas-edge-flow { --edge-flow-phase: -5px; stroke-width: 2.2; stroke-dasharray: 2.5 97.5; }
@@ -34,9 +35,9 @@
   .canvas-stage.is-overview .canvas-edge-spark, .canvas-stage.is-overview .canvas-edge-glow { display: none; }
   @keyframes edge-flow { from { stroke-dashoffset: var(--edge-flow-phase); } to { stroke-dashoffset: calc(var(--edge-flow-phase) - 100px); } }
   .canvas-stage .react-flow__selection, .canvas-stage .react-flow__nodesselection-rect {
-    background: rgb(var(--accent-rgb) / 0.07); border: 1px solid rgb(var(--accent-rgb) / 0.55); border-radius: 6px;
+    background: rgb(var(--accent-rgb) / 0.10); border: 1.5px solid rgb(var(--accent-rgb) / 0.55); border-radius: 10px;
   }
-  .canvas-stage .react-flow__resize-control.handle { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-raised); border: 2px solid var(--accent); }
+  .canvas-stage .react-flow__resize-control.handle { width: 11px; height: 11px; border-radius: 50%; background: var(--surface-raised); border: 2px solid var(--accent); box-shadow: var(--shadow-1); }
   .canvas-stage .react-flow__resize-control.line { border-color: transparent; }
 
   /* ports. Geometry never changes between states: React Flow measures each handle box once and
@@ -44,7 +45,7 @@
      must not move or resize it. Ports sit on the inner side of the card edge (as the original canvas
      did), so a wire meets the card border; the connected dot is drawn exactly on that anchor. */
   .canvas-stage .react-flow__handle {
-    z-index: 7; width: var(--port-size, 24px); height: var(--port-size, 24px); min-width: 0; min-height: 0;
+    z-index: 7; width: var(--port-size, 26px); height: var(--port-size, 26px); min-width: 0; min-height: 0;
     display: grid; place-items: center; box-sizing: border-box; border-radius: 50%;
     background: var(--surface-raised); border: 1.5px solid var(--line-strong); color: var(--text-muted);
     box-shadow: var(--shadow-1); cursor: crosshair; opacity: 0;
@@ -52,13 +53,13 @@
   }
   .canvas-stage .react-flow__handle-left { left: -1px; transform: translateY(-50%); }
   .canvas-stage .react-flow__handle-right { right: -1px; transform: translateY(-50%); }
-  .canvas-stage .react-flow__handle > svg { width: calc(var(--port-size, 24px) * 0.55); height: calc(var(--port-size, 24px) * 0.55); pointer-events: none; }
+  .canvas-stage .react-flow__handle > svg { width: calc(var(--port-size, 26px) * 0.54); height: calc(var(--port-size, 26px) * 0.54); pointer-events: none; }
   .canvas-stage .react-flow__handle::before {
-    content: ""; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%;
-    background: var(--accent); box-shadow: 0 0 0 2px var(--surface-raised); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast);
+    content: ""; position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 0 2.5px var(--surface-raised); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast);
   }
-  .canvas-stage .react-flow__handle-left::before { left: -4.5px; }
-  .canvas-stage .react-flow__handle-right::before { right: -4.5px; }
+  .canvas-stage .react-flow__handle-left::before { left: -5px; }
+  .canvas-stage .react-flow__handle-right::before { right: -5px; }
   /* connected and idle: only the anchor dot shows; the port body stays invisible but grabbable */
   .canvas-stage .react-flow__handle.is-connected { opacity: 1; background: transparent; border-color: transparent; box-shadow: none; color: transparent; }
   .canvas-stage .react-flow__handle.is-connected::before { opacity: 1; }
@@ -66,12 +67,12 @@
   .canvas-stage .react-flow__node:is(:hover, .selected) .react-flow__handle,
   .canvas-stage .react-flow__handle:is(.connectingfrom, .connectingto, .valid),
   .canvas-stage .react-flow:has(.react-flow__connection-path) .react-flow__handle.connectableend {
-    opacity: 1; background: var(--surface-raised); border-color: var(--accent); color: var(--accent-strong); box-shadow: var(--shadow-1);
+    opacity: 1; background: var(--surface-raised); border-color: var(--accent); color: var(--accent-strong); box-shadow: var(--shadow-2);
   }
   .canvas-stage .react-flow__node:is(:hover, .selected) .react-flow__handle::before,
   .canvas-stage .react-flow:has(.react-flow__connection-path) .react-flow__handle::before { opacity: 0; }
   .canvas-stage .react-flow__handle:is(:hover, .connectingfrom, .connectingto, .valid) {
-    opacity: 1; background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / 0.22);
+    opacity: 1; background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); box-shadow: 0 0 0 5px rgb(var(--accent-rgb) / 0.24);
   }
   .canvas-stage .react-flow__handle:is(:hover, .connectingfrom, .connectingto, .valid)::before { opacity: 0; }
   .canvas-stage .is-locked .react-flow__handle:not(.is-connected) { opacity: 0; pointer-events: none; }
@@ -85,23 +86,23 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    border-radius: var(--radius-lg, 12px);
+    border-radius: 16px;
     isolation: isolate;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01)), var(--surface-raised);
+    background: var(--surface-raised);
     border: 1px solid var(--line);
-    box-shadow: var(--glass-rim-subtle);
-    backdrop-filter: var(--glass-blur-sm);
-    transition: box-shadow 0.3s var(--ease-out), border-color var(--dur);
+    box-shadow: var(--shadow-2);
+    transition: box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
   }
-  html[data-palette="pearl"] .canvas-node { background: var(--surface-raised); }
+  html[data-palette="pearl"] .canvas-node,
+  html[data-palette="sakura"] .canvas-node { background: var(--surface-raised); }
   .canvas-node:hover {
     border-color: var(--line-glow);
-    box-shadow: var(--glass-rim), 0 0 32px -12px rgb(var(--accent-rgb) / 0.5);
+    box-shadow: var(--shadow-3);
   }
-  /* selection: clean hairline accent ring + breathing rose quartz aura */
+  /* selection: soft accent ring + gentle blush halo */
   .canvas-node.is-selected {
     border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), 0 0 24px -4px rgba(229, 143, 174, 0.45), var(--glass-rim);
+    box-shadow: 0 0 0 2px var(--accent), 0 10px 26px -6px rgb(var(--accent-rgb) / 0.30);
   }
   .canvas-node.is-selected::before {
     display: none;
@@ -221,11 +222,13 @@
   .generation-live-inline .generation-live-track { background: rgba(209, 88, 138, 0.15); width: 120px; }
 
   /* text / group / frame / production shot / camera motion */
-  .text-node { padding: 10px 12px; gap: 6px; background: #fffdf6; }
+  .text-node { padding: 12px 14px; gap: 6px; background: #fffdf6; }
+  html[data-palette="sakura"] .text-node { background: #fffbfd; }
   html[data-palette="nocturne"] .text-node { background: var(--surface-raised); }
   .text-node-label { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; color: var(--text-muted); }
   .text-node textarea { flex: 1; min-height: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 2px 0 !important; resize: none; font: 13.5px/1.7 var(--font-serif); color: var(--text-strong); }
-  .group-node { background: rgba(253, 228, 237, 0.32); border: 1.5px dashed var(--line-strong); box-shadow: none; }
+  .group-node { background: rgba(253, 228, 237, 0.34); border: 1.5px dashed var(--line-strong); border-radius: 20px; box-shadow: none; }
+  html[data-palette="sakura"] .group-node { background: rgba(255, 224, 236, 0.36); border-color: rgba(242, 125, 166, 0.44); }
   .group-node.is-selected { border-style: solid; }
   .group-node.is-collapsed { background: var(--surface-raised); }
   .group-node-heading { display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-weight: 600; color: var(--text-muted); font-size: 12px; }
@@ -299,51 +302,27 @@
   }
   .card-control-bar, .card-control-editor {
     position: absolute; pointer-events: auto;
-    background: var(--surface-glass-strong);
+    background: var(--surface-raised);
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: var(--glass-rim);
-    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--shadow-3);
   }
-  .card-control-bar::before, .card-control-editor::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    pointer-events: none;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 40%, transparent 70%, rgb(var(--accent-rgb) / 0.18));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
+  .card-control-bar::before, .card-control-editor::before, .card-control-editor::after {
+    display: none;
   }
-  .card-control-editor::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    opacity: 0;
-    background: radial-gradient(320px circle at var(--px, 50%) var(--py, 50%), rgba(255, 255, 255, 0.08), transparent 70%);
-    transition: opacity var(--dur);
-  }
-  .card-control-editor:hover::after {
-    opacity: 1;
-  }
-  .card-control-bar { display: flex; align-items: center; gap: 3px; padding: 3px; }
+  .card-control-bar { display: flex; align-items: center; gap: 3px; padding: 4px; border-radius: var(--radius-pill); }
   .card-control-bar button {
     display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; gap: 5px;
-    min-width: 0; min-height: 28px; padding: 0 8px; border-radius: var(--radius-sm);
+    min-width: 0; min-height: 28px; padding: 0 11px; border-radius: var(--radius-pill);
     white-space: nowrap; color: var(--text-strong); font-size: 12.5px; font-weight: 550;
     background: transparent; border: none; cursor: pointer;
-    transition: all var(--dur-fast);
+    transition: background var(--dur-fast), color var(--dur-fast);
   }
   .card-control-bar button svg { flex: none; }
   .card-control-bar button:hover, .card-control-bar button[aria-expanded="true"] {
-    color: var(--text-strong); background: var(--surface-tint);
+    color: var(--accent-deep); background: var(--accent-soft);
   }
-  .card-control-bar .card-control-preview { color: var(--accent-strong); }
-  .card-control-editor { display: flex; flex-direction: column; overflow: hidden; }
+  .card-control-bar .card-control-preview { color: var(--accent-deep); }
+  .card-control-editor { display: flex; flex-direction: column; overflow: hidden; border-radius: 18px; }
   .card-control-editor[hidden] { display: none; }
   .card-editor-heading {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;

@@ -3,7 +3,7 @@
 // The fluid filaments of soft rose quartz and deep slate refract through
 // the 28px frosted glass, giving the entire studio an authentic living liquid crystal feel.
 import { useEffect, useRef } from "react";
-import { usePalette, useMotionReduced } from "../design/appearance";
+import { isLightPalette, usePalette, useMotionReduced } from "../design/appearance";
 
 const VERT = `attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
 const FRAG = `
@@ -76,11 +76,11 @@ export default function Ambience({ calm }: { calm: boolean }) {
   const state = useRef({
     calm: calm ? 1 : 0,
     calmTarget: calm ? 1 : 0,
-    light: palette === "pearl" ? 1 : 0,
-    lightTarget: palette === "pearl" ? 1 : 0,
+    light: isLightPalette(palette) ? 1 : 0,
+    lightTarget: isLightPalette(palette) ? 1 : 0,
   });
   state.current.calmTarget = calm ? 1 : 0;
-  state.current.lightTarget = palette === "pearl" ? 1 : 0;
+  state.current.lightTarget = isLightPalette(palette) ? 1 : 0;
 
   useEffect(() => {
     const canvas = ref.current;

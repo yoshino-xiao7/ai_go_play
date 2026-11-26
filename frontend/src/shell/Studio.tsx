@@ -5,8 +5,6 @@ import {
   Images, Info, LoaderCircle, LogOut, MoreHorizontal, RefreshCw, Search, Settings2, Share2, Sparkles, Spline,
   User, UsersRound, X, Film,
 } from "lucide-react";
-import Ambience from "./Ambience";
-import BootIris from "./BootIris";
 import CommandPalette, { useCommandPaletteHotkey } from "./CommandPalette";
 import { installFx, withViewTransition } from "./fx";
 import { api, uploadAsset } from "../api";
@@ -207,7 +205,7 @@ export default function Studio() {
   ];
   const isActive = (id: string) => id === "canvas" ? section === "canvas" || section === "guide" : section === id;
 
-  // Glider: liquid mercury capsule tracks the active dock button with surface-tension stretch.
+  // Glider: smooth capsule tracks the active dock button without rubber-band jitter.
   useLayoutEffect(() => {
     const place = () => {
       const dock = dockRef.current;
@@ -215,33 +213,17 @@ export default function Studio() {
       if (!dock || !glider) return;
       const on = dock.querySelector<HTMLElement>(".dock-btn.is-on");
       if (!on) { glider.style.opacity = "0"; return; }
-      const prev = Number(glider.dataset.y || on.offsetTop);
       const next = on.offsetTop;
       glider.dataset.y = String(next);
       glider.style.opacity = "1";
       glider.style.setProperty("--y", `${next}px`);
       glider.style.setProperty("--h", `${on.offsetHeight}px`);
-      // Stretch while travelling, like a drop of liquid crystal.
-      glider.style.setProperty("--stretch", String(1 + Math.min(0.55, Math.abs(next - prev) / 260)));
-      window.setTimeout(() => glider.style.setProperty("--stretch", "1"), 200);
+      glider.style.setProperty("--stretch", "1");
     };
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [section, comfyOpen, moreOpen, remembered]);
-
-  // Dock magnification: items swell smoothly as the pointer passes, falling off with distance.
-  const magnify = (event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "touch") return;
-    for (const btn of event.currentTarget.querySelectorAll<HTMLElement>(".dock-btn")) {
-      const box = btn.getBoundingClientRect();
-      const distance = Math.abs(event.clientY - (box.top + box.height / 2));
-      btn.style.setProperty("--s", (1 + 0.3 * Math.max(0, 1 - distance / 120)).toFixed(3));
-    }
-  };
-  const unmagnify = (event: React.PointerEvent<HTMLElement>) => {
-    for (const btn of event.currentTarget.querySelectorAll<HTMLElement>(".dock-btn")) btn.style.removeProperty("--s");
-  };
 
   const newProject = () => {
     try { sessionStorage.setItem("manju:intent", "new-project"); } catch { /* optional */ }
@@ -274,10 +256,7 @@ export default function Studio() {
       data-tray={trayOpen ? "open" : "closed"}
       data-mode={projectId ? "canvas" : "page"}
     >
-      <Ambience calm={!!projectId} />
-      <BootIris />
-
-      <nav className="dock" aria-label="主导航" ref={dockRef} onPointerMove={magnify} onPointerLeave={unmagnify}>
+      <nav className="dock" aria-label="主导航" ref={dockRef}>
         <a className="dock-logo" href="#/projects" aria-label="ai-go-play 首页" title="ai-go-play · AI to AI 协同创作工作台">
           <svg viewBox="0 0 40 40" aria-hidden="true">
             <defs>

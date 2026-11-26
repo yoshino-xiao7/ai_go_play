@@ -170,7 +170,7 @@ import { draftFromRound } from "./roundSnapshots";
 import { takeDraftIntent } from "./draftIntent";
 import type { Workflow, WorkflowMode } from "./workflowTypes";
 import { createPortal } from "react-dom";
-import { usePalette } from "./design/appearance";
+import { isLightPalette, usePalette } from "./design/appearance";
 import type { CanvasView } from "./shell/Studio";
 import { clearRoundsIntent, takeRoundsIntent } from "./shell/roundsIntent";
 import { registerCanvasFlush } from "./shell/canvasBridge";
@@ -272,8 +272,14 @@ const initialViewport = { x: 80, y: 70, zoom: 1 };
 // Keep previews mounted across short trips outside the viewport on ordinary canvases.
 const maxUnculledNodes = 200;
 const maxUnculledEdges = 400;
-const defaultEdgeOptions = { type: "default", labelStyle: { fontSize: 11 } };
-const connectionLineStyle = { stroke: "var(--accent-strong)", strokeWidth: 2 };
+const defaultEdgeOptions = {
+  type: "default",
+  interactionWidth: 24,
+  labelStyle: { fontSize: 11.5, fontWeight: 550 },
+  labelBgPadding: [8, 4] as [number, number],
+  labelBgBorderRadius: 999,
+};
+const connectionLineStyle = { stroke: "var(--accent)", strokeWidth: 2.2 };
 const flowProOptions = { hideAttribution: true };
 const middleButtonPan = [1];
 const multiSelectionKeys = ["Shift", "Control", "Meta"];
@@ -2893,8 +2899,8 @@ function CanvasEditor({
   const controlInset = useMemo(() => {
     const style = (showLibrary || showInspector) && workspaceRef.current ? getComputedStyle(workspaceRef.current) : undefined;
     return {
-      left: 80 + (showLibrary ? Number.parseFloat(style?.getPropertyValue("--library-w") || "304") + 14 : 0),
-      right: showInspector ? Number.parseFloat(style?.getPropertyValue("--panel-w") || "400") + 24 : 16,
+      left: 70 + (showLibrary ? Number.parseFloat(style?.getPropertyValue("--library-w") || "280") + 12 : 0),
+      right: showInspector ? Number.parseFloat(style?.getPropertyValue("--panel-w") || "360") + 20 : 14,
     };
   }, [showLibrary, showInspector, stageDimensions.width]);
   const generationConnections = useMemo(() => (selectedImage?.data.generation?.references || []).filter(ref => ref.source === "connection"), [selectedImage?.data.generation?.references]);
@@ -4351,7 +4357,7 @@ function CanvasEditor({
                   connectionLineType={ConnectionLineType.Bezier}
                   connectionLineStyle={connectionLineStyle}
                   connectOnClick
-                  connectionRadius={24}
+                  connectionRadius={32}
                   onNodeMouseEnter={onNodeMouseEnter}
                   onNodeMouseLeave={onNodeMouseLeave}
                   onNodeDragStart={beginInteraction}
@@ -4378,7 +4384,7 @@ function CanvasEditor({
                   zoomActivationKeyCode={covered ? null : undefined}
                   disableKeyboardA11y={covered}
                   zoomOnDoubleClick={false}
-                  colorMode={palette === "pearl" ? "light" : "dark"}
+                  colorMode={isLightPalette(palette) ? "light" : "dark"}
                   proOptions={flowProOptions}
                   elevateNodesOnSelect={false}
                 >
@@ -4386,8 +4392,8 @@ function CanvasEditor({
                     id="table-dots"
                     variant={BackgroundVariant.Dots}
                     color="var(--canvas-grid)"
-                    gap={22}
-                    size={1.8}
+                    gap={24}
+                    size={1.6}
                   />
                 </ReactFlow>
               </CanvasEdgeViewport>
@@ -4673,11 +4679,11 @@ function CanvasEditor({
               <button className="spine-btn" data-tip="搜索画布节点" aria-label="搜索画布节点" aria-expanded={showNavigator} onClick={() => setShowNavigator(value => !value)}><Search size={16} /></button>
               <button className={`spine-btn ${showMinimap ? "is-on" : ""}`} data-tip="缩略图" aria-label="缩略图" aria-pressed={showMinimap} onClick={() => setShowMinimap(value => !value)}><MapIcon size={16} /></button>
               <span className="viewkit-sep" />
-              <button className="spine-btn" data-tip="缩小" aria-label="缩小" onClick={() => void flow.zoomOut({ duration: 260 })}><Minus size={16} /></button>
-              <button className="viewkit-zoom" data-tip="适应全部内容" aria-label={`缩放 ${Math.round(zoom * 100)}%，适应全部内容`} onClick={() => void flow.fitView({ padding: 0.18, duration: 520, maxZoom: 1.2 })}>
+              <button className="spine-btn" data-tip="缩小" aria-label="缩小" onClick={() => void flow.zoomOut({ duration: 160 })}><Minus size={16} /></button>
+              <button className="viewkit-zoom" data-tip="适应全部内容" aria-label={`缩放 ${Math.round(zoom * 100)}%，适应全部内容`} onClick={() => void flow.fitView({ padding: 0.18, duration: 280, maxZoom: 1.2 })}>
                 <b>{Math.round(zoom * 100)}</b>%<Maximize size={12} />
               </button>
-              <button className="spine-btn" data-tip="放大" aria-label="放大" onClick={() => void flow.zoomIn({ duration: 260 })}><Plus size={16} /></button>
+              <button className="spine-btn" data-tip="放大" aria-label="放大" onClick={() => void flow.zoomIn({ duration: 160 })}><Plus size={16} /></button>
             </div>
           </div>
 
