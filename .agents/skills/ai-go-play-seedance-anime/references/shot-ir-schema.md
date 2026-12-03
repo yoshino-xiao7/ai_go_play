@@ -7,10 +7,12 @@
 | 字段组 | 唯一写入者 | 下游权限 | 必填核心字段 |
 |---|---|---|---|
 | `narrative` | 拆镜层（`ai-go-play-maimai` / 剧本） | 后续只读 | `shot_id`, `mode` (`single_shot` / `multi_beat`), `duration_sec`, `dramatic_turn`, `beats[]`, `dialogue[]` |
-| `spatial_lock` | `ai-go-play-director` | 后续只读 | `camera_id`, `room_coords`, `screen_left_right`, `background_wall`, `forbidden_background`, `light_type`, `eyeline_axis`, `depth_layers`, `camera_move` |
+| `spatial_lock` | `ai-go-play-director` | 后续只读 | `camera_id`, `generation_method`（首帧 / 首尾帧 / 参考 / 多镜头，及理由）, `plate_facts`（每张场景参考的图面事实）, `room_coords`, `screen_left_right`, `background_wall`, `forbidden_background`, `light_type`, `one_sided_features`（每个人物的单侧特征：可见在哪一侧 / 不可见）, `eyeline_axis`, `depth_layers`, `camera_move` |
 | `acting_spec` | `anime-2d-grammar` 表演层 | 后续只读 | `pre_state`, `action_chain`（起势→触发→峰值→回落）, `active_listener`, `anime_cues`, `sakuga_cadence`, `dialogue_timing` |
 | `asset_locks` | `continuity-and-refs` 连续性层 | 后续只读 | 有序参考表 `references[]`（`slot`, `version_id`, `role`, `preserve[]`, `do_not_inherit[]`, `effective_range`）、`prev_observed_end_state`、`expected_end_state` |
-| `target_profile` | 路由层 + 用户确认 | 编译器读取 | `target_model`, `gen_mode` (`i2v`/`flf2v`/`r2v`/`extend`), `resolution`, `aspect_ratio`, `allow_bgm`, `allow_subtitles` |
+| `target_profile` | 路由层 + 用户确认 | 编译器读取 | `target_model`, `gen_mode` (`i2v`/`flf2v`/`r2v`/`extend`，须与 `spatial_lock.generation_method` 一致), `resolution`, `aspect_ratio`, `allow_bgm`, `allow_subtitles` |
+
+`spatial_lock` 里的 `plate_facts` 和 `one_sided_features` 是编译时最容易被忽略、却最常导致返工的两项：前者防止文字和参考图冲突（多出一扇门），后者防止单侧饰物镜像。编译器只能照抄这两项，不能自行改写。
 | `compiled_output` | **唯一 Model Adapter** | 离线 Linter 校验 → 画布 | `prompt_zh`, `char_count`, `lint_summary`, `acceptance_criteria[]` |
 
 ### Shot IR 示例片段
@@ -18,27 +20,30 @@
 ```json
 {
   "narrative": {
-    "shot_id": "18b",
+    "shot_id": "例-03",
     "mode": "single_shot",
     "duration_sec": 5,
-    "dramatic_turn": "女主假装镇定却在提到昨晚时短暂避开视线",
+    "dramatic_turn": "乙假装镇定，却在提到昨晚时短暂避开视线",
     "beats": [
       { "start": 0.0, "end": 5.0, "scale": "中近景", "summary": "开口回应并垂眸收手" }
     ]
   },
   "spatial_lock": {
-    "camera_id": "B-tele",
-    "screen_left_right": "左窗右门，女主在画面右侧，男主肩背在前景左下",
-    "background_wall": "北侧淡米色走廊墙与木门框",
-    "forbidden_background": "不可出现窗外樱花正对镜头或整排长椅靠背木条",
-    "light_type": "左侧窗自然柔顺光，人物右侧留干净赛璐珞冷色阴影",
-    "eyeline_axis": "女主视线向左前方看向前景男主，不直视镜头",
+    "camera_id": "B（长椅左端偏前，朝走廊右端）",
+    "generation_method": "已验收首帧 i2v，单独生成（反打机位，不与 C 放进同一次生成）",
+    "plate_facts": "首帧图左侧是窗墙和贴墙长椅，右侧是教室内墙和两扇木门，深处是走廊右端；光从画面左前方窗外来",
+    "screen_left_right": "窗墙与长椅在左，教室内墙在右；乙在长椅远端，甲的后脑与右肩在前景左下",
+    "background_wall": "走廊右端深处与教室内墙（沿用首帧，不另加门窗）",
+    "forbidden_background": "正面平直对称的四格窗、长椅离开窗墙",
+    "light_type": "侧逆光：乙的发梢和肩线有亮边，窗格光斑朝画面右下方延伸",
+    "one_sided_features": "甲左臂袖章、左侧发饰：不可见；乙左侧发饰：可见，在头部画面右侧",
+    "eyeline_axis": "乙看向画面左侧前景的甲，不直视镜头",
     "camera_move": "固定机位"
   },
   "acting_spec": {
-    "pre_state": "女主坐姿端正，双手轻放膝上，视线平视左前方",
+    "pre_state": "乙坐姿端正，双手轻放膝上，视线平视画面左侧",
     "action_chain": "说到「没什么」时眉尾微压、眼底高光轻颤，随即视线向右下方避开半秒，手指轻收捏住裙摆",
-    "active_listener": "前景左下男主肩背保持极轻微呼吸起伏，在女主停顿后头微偏向她",
+    "active_listener": "前景左下甲的肩背保持极轻微呼吸起伏，在乙停顿后头微偏向她",
     "sakuga_cadence": "动作干脆偏一拍二节奏，收尾留 0.8 秒静止定格，发梢自然回落"
   }
 }

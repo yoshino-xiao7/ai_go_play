@@ -86,7 +86,7 @@ def test_fresh_distribution_checks_with_stdlib_only_and_network_forbidden(distri
         "ai-go-play-canvas", "ai-go-play-director", "ai-go-play-seedance-anime", "seedream-5-5-anime-director", *SOURCE_NAMES,
     }
     local = {skill["name"]: skill for skill in report["skills"] if "local_references" in skill}
-    assert local["ai-go-play-director"]["local_references"] == 5
+    assert local["ai-go-play-director"]["local_references"] == 7
     assert local["ai-go-play-seedance-anime"]["local_references"] == 7
     assert local["seedream-5-5-anime-director"]["local_references"] == 7
     sources = {skill["name"]: skill for skill in report["skills"] if "source_files" in skill}

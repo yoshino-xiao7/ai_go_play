@@ -1,6 +1,8 @@
 # 能力 7：Seedance 视频首尾帧专项优化与画布联动规范
 
-本模块打通 **`seedream-5-5-anime-director`（生图） → `ai-go-play-seedance-anime`（视频提示词编译）** 的端到端管线，专门解决“单看静帧很好看，一进 Seedance 2.5 Flash / 2.0 Fast / 2.0 Mini 就穿帮、漂移或融化”的问题。
+本模块打通 **`seedream-5-5-anime-director`（生图） → `ai-go-play-seedance-anime`（视频提示词编译）** 的端到端管线，专门解决“单看静帧很好看，一进 Seedance 2.5 Flash / 2.0 Fast / 2.0 Mini 就穿帮、漂移或融化”的问题。本地 MiniMax H3 的首帧（I2VA / FL2VA）同样适用这些标准。
+
+为什么首帧这么重要：视频模型的参考模式只继承角色形象、画风和大致构图，锁不住机位、背景墙、左右和朝向；首帧才能锁住。换墙反打、越轴、人物背对镜头、单侧饰物朝向镜头，这些空间要求都要在首帧这一步做对并通过空间验收，视频阶段只负责“动”。原理见 `ai-go-play-director` 的 `references/generation-mechanics.md`。
 
 ## 一、给 Seedance 准备首帧（`seedance_first_frame`）的 6 条硬标准
 
