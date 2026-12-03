@@ -115,8 +115,8 @@ def repository(candidate):
         base = f'.agents/skills/{name}'
         write(candidate, f'{base}/SKILL.md', f'---\nname: {name}\ndescription: Packaging fixture\n---\n# Fixture\n')
         write(candidate, f'{base}/agents/openai.yaml', 'interface:\n  display_name: Fixture\n')
-        if name == 'ai-go-play-canvas':
-            for reference in skills.CANVAS_REFERENCES:
+        if name in skills.LOCAL_REFERENCES:
+            for reference in skills.LOCAL_REFERENCES[name]:
                 write(candidate, f'{base}/{reference}', '# Fixture reference\n')
             continue
         write(candidate, f'{base}/NOTICE.md', 'Test fixture; no upstream assets.\n')

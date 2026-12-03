@@ -83,8 +83,10 @@ def test_fresh_distribution_checks_with_stdlib_only_and_network_forbidden(distri
     report = json.loads(result.stdout)
     assert report["offline_source_check"] == "passed"
     assert {skill["name"] for skill in report["skills"]} == {
-        "ai-go-play-canvas", *SOURCE_NAMES,
+        "ai-go-play-canvas", "ai-go-play-director", *SOURCE_NAMES,
     }
+    local = {skill["name"]: skill for skill in report["skills"] if "local_references" in skill}
+    assert local["ai-go-play-director"]["local_references"] == 4
     sources = {skill["name"]: skill for skill in report["skills"] if "source_files" in skill}
     assert len(sources) == 3
     assert all(skill["source_files"] > 0 for skill in sources.values())
@@ -114,13 +116,24 @@ def test_corrupt_source_archive_is_rejected_before_materialization(distribution)
         archive.write_bytes(original)
 
 
-def test_unexpected_fifth_entrypoint_is_rejected(distribution):
+def test_missing_director_reference_is_rejected(distribution):
+    reference = package_at(distribution, "ai-go-play-director") / "references/space-and-axis.md"
+    hidden = reference.with_suffix(".unavailable")
+    reference.rename(hidden)
+    try:
+        with pytest.raises(ValueError, match="missing required file references/space-and-axis.md"):
+            distribution[1]["check"](distribution[0])
+    finally:
+        hidden.rename(reference)
+
+
+def test_unexpected_sixth_entrypoint_is_rejected(distribution):
     extra = distribution[0] / ".agents/skills/old-merged-skill"
     extra.mkdir()
     entry = extra / "SKILL.md"
     entry.write_text("---\nname: old-merged-skill\n---\n", encoding="utf-8")
     try:
-        with pytest.raises(ValueError, match="Expected exactly four project skill entrypoints"):
+        with pytest.raises(ValueError, match="Expected exactly five project skill entrypoints"):
             distribution[1]["check"](distribution[0])
     finally:
         entry.unlink()

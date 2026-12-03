@@ -18,6 +18,7 @@ SKILLS = (
     'ai-go-play-h3-official',
     'ai-go-play-h3-enhancer',
     'ai-go-play-maimai',
+    'ai-go-play-director',
 )
 ORIGINAL_ENTRIES = {
     'ai-go-play-h3-official': ('skills/h3-prompt-writing/SKILL.md',),
@@ -32,6 +33,17 @@ CANVAS_REFERENCES = (
     'references/assets-and-generation.md',
     'references/production-and-timeline.md',
 )
+DIRECTOR_REFERENCES = (
+    'references/space-and-axis.md',
+    'references/camera-setups.md',
+    'references/generation-and-review.md',
+    'references/worked-example.md',
+)
+# Project-authored skills ship their own references and have no upstream source archive.
+LOCAL_REFERENCES = {
+    'ai-go-play-canvas': CANVAS_REFERENCES,
+    'ai-go-play-director': DIRECTOR_REFERENCES,
+}
 
 
 def _required_file(package, name):
@@ -114,7 +126,7 @@ def _source_collection(package):
 
 
 def check(root=ROOT, tracked=None):
-    """Return four summaries, or ValueError when an entry or its sources fail.
+    """Return one summary per project skill, or ValueError when an entry or its sources fail.
 
     When ``tracked`` is provided, every meaningful package file must be included
     in that repository-relative path set, as required by the release packager.
@@ -127,7 +139,7 @@ def check(root=ROOT, tracked=None):
     if discovered != expected:
         missing = sorted(expected - discovered)
         extra = sorted(discovered - expected)
-        raise ValueError(f'Expected exactly four project skill entrypoints; missing={missing}, extra={extra}')
+        raise ValueError(f'Expected exactly five project skill entrypoints; missing={missing}, extra={extra}')
     tracked = {str(name).replace('\\', '/') for name in tracked} if tracked is not None else None
     summaries = []
     for name in SKILLS:
@@ -152,11 +164,12 @@ def check(root=ROOT, tracked=None):
                 if untracked:
                     raise ValueError('Skill files are not committed: ' + ', '.join(untracked))
             summary = {'name': name, 'package_files': len(shipped)}
-            if name == 'ai-go-play-canvas':
-                for reference in CANVAS_REFERENCES:
+            if name in LOCAL_REFERENCES:
+                references = LOCAL_REFERENCES[name]
+                for reference in references:
                     if not _required_file(package, reference).read_text(encoding='utf-8-sig').strip():
-                        raise ValueError(f'Canvas reference is empty: {reference}')
-                summary['canvas_references'] = len(CANVAS_REFERENCES)
+                        raise ValueError(f'Skill reference is empty: {reference}')
+                summary['local_references'] = len(references)
             else:
                 summary.update(_source_collection(package))
             summaries.append(summary)
