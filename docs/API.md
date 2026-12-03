@@ -17,6 +17,7 @@ Invoke-RestMethod http://127.0.0.1:8780/api/health
 | /api/about/updates/check | POST，显式检查 GitHub 正式 Releases |
 | /api/projects、/api/assets | 项目、画布、素材与版本 |
 | /api/generations、/api/tasks | 生成和后台任务 |
+| /api/seedance、/api/seedream | 动画提示词卡的模型规格与离线校验 |
 | /api/workflows、/api/comfy | 工作流与本机引擎 |
 | /api/setup | 引导与模型准备 |
 | /api/share | 用户授权的账号和分享 |
@@ -27,6 +28,8 @@ Invoke-RestMethod http://127.0.0.1:8780/api/health
 本地 H3 Turbo 可选工作流存放在当前资料库的 `workflows/h3-turbo/<id>.json`。例如 `studio.json` 可写为 `{"name":"工作室镜头","lora_name":"studio.safetensors","strength_model":1.0}`。文件名使用小写字母、数字、连字符或下划线，首字符为字母或数字。`lora_name` 使用 ComfyUI 模型列表中的名称。配置、模型和加载节点齐全时，该条目出现在视频卡的模型菜单。移走 JSON 后，下次打开菜单即隐藏。选择条目会在原有 Turbo 采样前加载指定的模型 LoRA，已提交任务保存当次配置。
 
 `GET /api/video/settings` 的 `turbo_presets` 返回可用条目。以 `video_options: {"engine":"turbo","preset":"studio"}` 提交全参考视频，或通过 `GET /api/video/workflow?mode=reference&engine=turbo&preset=studio` 查看 ComfyUI API 图。
+
+`GET /api/seedance/profiles` 返回支持的 Seedance 模型配置，`GET /api/seedream/spec` 返回 Seedream 5.5 规格。将卡片的 `data.seedance_package` 或 `data.seedream_package` 作为 JSON 对象提交到对应的 `POST /api/seedance/lint` 或 `POST /api/seedream/lint`，即可离线校验提示词与参考素材配置。画布可保存 `seedance_prompt` 与 `seedream_prompt` 节点，包内的参考和结果通过 `version_id` 或 `result_version_id` 固定素材版本。
 
 `GET /api/comfy` 返回当前引擎的状态和队列。`POST /api/comfy/start` 的空请求体或 `{}` 沿用已保存的启动配置。当状态含 `supports_start_options: true` 时，客户端还可发送 `{"auto_discover":true}`。尚未配置时，服务会使用上次停止且可验证的外部安装，或在常用位置完整扫描到唯一安装后保存并启动。没有候选时返回 `comfy_installation_not_found`。存在多个候选或有候选但扫描未完成时，返回 `comfy_installation_ambiguous` 和候选列表。用户明确选择后可发送 `installation_path` 和可选的 `port`，一次完成保存与启动。
 

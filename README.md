@@ -218,7 +218,7 @@ npm --prefix frontend run build
 .\.venv\Scripts\python -m manju serve --port 8780 --data-dir "$PWD\.qa\dev-data" --config-file "$PWD\.qa\dev-config.json"
 ```
 
-热更新、检查命令及故障定位见 [开发环境](docs/DEVELOPMENT.md)、[架构](docs/ARCHITECTURE.md)、[API / CLI](docs/API.md) 和 [测试手册](docs/TESTING.md)。Agent 创作采用 **ai-go-play 创作技能集**，仅收录以下五个独立入口；上游技能原文、相对目录、素材与许可说明分别保存，不改写成统一制作规则，项目自写的导演调度方法单独成为一个入口。
+热更新、检查命令及故障定位见 [开发环境](docs/DEVELOPMENT.md)、[架构](docs/ARCHITECTURE.md)、[API / CLI](docs/API.md) 和 [测试手册](docs/TESTING.md)。**ai-go-play 创作技能集**提供以下七个独立入口。各上游技能保留自己的原文、相对目录、素材与许可说明。
 
 | 技能 | 用途 |
 | --- | --- |
@@ -227,6 +227,8 @@ npm --prefix frontend run build
 | [ai-go-play-h3-enhancer](.agents/skills/ai-go-play-h3-enhancer/SKILL.md) | MushroomFleet 的 H3 提示词增强原版 |
 | [ai-go-play-maimai](.agents/skills/ai-go-play-maimai/SKILL.md) | BenBenHS/maimai-tangtang 的动画制作与首帧两份原版技能 |
 | [ai-go-play-director](.agents/skills/ai-go-play-director/SKILL.md) | 项目自写的导演调度：调度图、轴线、机位设计与空间验收 |
+| [ai-go-play-seedance-anime](.agents/skills/ai-go-play-seedance-anime/SKILL.md) | 日式二维动画 Seedance 提示词、离线校验与人工交付卡 |
+| [seedream-5-5-anime-director](.agents/skills/seedream-5-5-anime-director/SKILL.md) | Seedream 5.5 动画角色、场景及关键帧的提示词和生图导演卡 |
 
 三个上游来源包均固定提交并记录逐文件校验值；在对应技能目录运行 `python scripts/source.py materialize`，校验后返回原版入口路径。技能包内的 `NOTICE.md` 与 `sources/manifest.json` 说明来源、许可和收录范围。
 

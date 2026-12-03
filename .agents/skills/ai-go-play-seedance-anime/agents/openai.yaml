@@ -1,0 +1,4 @@
+interface:
+  display_name: "ai-go-play · 日式动画 Seedance 提示词"
+  short_description: "单写者编译即梦 Seedance 2.5 Flash/2.0 Fast/2.0 Mini 日式二维动画提示词，离线自检并输出画布 HITL 交付卡"
+  default_prompt: "用 $ai-go-play-seedance-anime 为当前镜头编译可直接复制到即梦网页端的中文提示词、跑离线自检，并更新画布 HITL 交付卡；不调用任何生成 API。"

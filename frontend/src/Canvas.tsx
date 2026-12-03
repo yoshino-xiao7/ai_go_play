@@ -183,6 +183,18 @@ import { CameraMotionFields, CameraMotionPicker, cameraMotionLabel, cameraPreset
 import type { CameraMotion } from "./CameraMotion";
 import FrameComparison from "./FrameComparison";
 import type { FrameComparisonLink, FrameComparisonSources } from "./FrameComparison";
+import {
+  defaultSeedancePackage,
+  SeedancePromptFields,
+  type IncomingSeedanceRef,
+  type SeedancePackage,
+} from "./SeedancePromptCard";
+import {
+  defaultSeedreamPackage,
+  SeedreamPromptFields,
+  type IncomingSeedreamRef,
+  type SeedreamPackage,
+} from "./SeedreamPromptCard";
 
 type CanvasData = Record<string, unknown> & {
   title?: string;
@@ -199,6 +211,8 @@ type CanvasData = Record<string, unknown> & {
   image_history?: ImageHistoryItem[];
   subject?: SubjectSnapshot;
   camera_motion?: CameraMotion;
+  seedance_package?: SeedancePackage;
+  seedream_package?: SeedreamPackage;
   frame_comparison?: FrameComparisonLink;
 };
 type CanvasNode = Node<CanvasData>;
@@ -255,6 +269,9 @@ type CanvasActions = {
   projectId: string;
   flushCanvas: () => Promise<void>;
   getCanvasMedia: () => SubjectMediaCandidate[];
+  getSeedanceIncomingRefs: (nodeId: string) => IncomingSeedanceRef[];
+  getSeedreamIncomingRefs: (nodeId: string) => IncomingSeedreamRef[];
+  onAssetsChange: () => void;
   preview: (versionId: string) => void;
   compareFrames: (link: FrameComparisonLink) => void;
   updateSubject: (id: string, snapshot: SubjectSnapshot) => void;
@@ -395,6 +412,7 @@ function NodeChrome({
   const actions = useContext(Actions)!;
   const subject = !!data.subject;
   const cameraMotion = !!data.camera_motion;
+  const seedancePrompt = !!data.seedance_package || !!data.seedream_package;
   const incoming = useNodeConnections({ handleType: "target" });
   const outgoing = useNodeConnections({ handleType: "source" });
   return (
@@ -403,8 +421,8 @@ function NodeChrome({
     >
       <NodeResizer
         isVisible={selected && !data.locked && !data.collapsed}
-        minWidth={subject || cameraMotion ? 260 : 150}
-        minHeight={subject ? 400 : cameraMotion ? 160 : 90}
+        minWidth={seedancePrompt ? 380 : subject || cameraMotion ? 260 : 150}
+        minHeight={seedancePrompt ? 360 : subject ? 400 : cameraMotion ? 160 : 90}
         onResizeStart={actions.resizeStart}
         onResizeEnd={actions.resizeEnd}
       />
@@ -821,6 +839,50 @@ const CameraMotionNode = memo(function CameraMotionNode(props: NodeProps<CanvasN
   );
 });
 
+const SeedancePromptNode = memo(function SeedancePromptNode(props: NodeProps<CanvasNode>) {
+  const actions = useContext(Actions)!;
+  const pkg = props.data.seedance_package ?? defaultSeedancePackage();
+  const incomingRefs = actions.getSeedanceIncomingRefs(props.id);
+  return (
+    <NodeChrome {...props} className="seedance-prompt-node">
+      <NodeHeading id={props.id} data={props.data} icon={<Clapperboard size={15} />} fallback="即梦动画提示词卡" />
+      <SeedancePromptFields
+        projectId={actions.projectId}
+        value={pkg}
+        locked={props.data.locked}
+        incomingRefs={incomingRefs}
+        onAssetsChange={actions.onAssetsChange}
+        onChange={next => {
+          actions.beginEdit();
+          actions.updateData(props.id, { seedance_package: next });
+        }}
+      />
+    </NodeChrome>
+  );
+});
+
+const SeedreamPromptNode = memo(function SeedreamPromptNode(props: NodeProps<CanvasNode>) {
+  const actions = useContext(Actions)!;
+  const pkg = props.data.seedream_package ?? defaultSeedreamPackage();
+  const incomingRefs = actions.getSeedreamIncomingRefs(props.id);
+  return (
+    <NodeChrome {...props} className="seedance-prompt-node seedream-prompt-node">
+      <NodeHeading id={props.id} data={props.data} icon={<Brush size={15} />} fallback="Seedream 5.5 生图导演卡" />
+      <SeedreamPromptFields
+        projectId={actions.projectId}
+        value={pkg}
+        locked={props.data.locked}
+        incomingRefs={incomingRefs}
+        onAssetsChange={actions.onAssetsChange}
+        onChange={next => {
+          actions.beginEdit();
+          actions.updateData(props.id, { seedream_package: next });
+        }}
+      />
+    </NodeChrome>
+  );
+});
+
 const nodeTypes = {
   media: MediaNode,
   subject: SubjectNode,
@@ -828,6 +890,8 @@ const nodeTypes = {
   group: GroupNode,
   frame: FrameNode,
   camera_motion: CameraMotionNode,
+  seedance_prompt: SeedancePromptNode,
+  seedream_prompt: SeedreamPromptNode,
 };
 const edgeTypes = { canvasConnection: CanvasConnectionEdge };
 
@@ -2214,6 +2278,36 @@ function CanvasEditor({
     setCameraPicker(null);
   };
 
+  const addSeedancePrompt = (targetPosition?: { x: number; y: number }) => {
+    const position = targetPosition || centerPosition();
+    edit([
+      ...nodesRef.current.map(node => ({ ...node, selected: false })),
+      {
+        id: uid(),
+        type: "seedance_prompt",
+        position,
+        selected: true,
+        style: { width: 440, height: 540 },
+        data: { title: "即梦动画提示词卡", seedance_package: defaultSeedancePackage() },
+      },
+    ]);
+  };
+
+  const addSeedreamPrompt = (targetPosition?: { x: number; y: number }) => {
+    const position = targetPosition || centerPosition();
+    edit([
+      ...nodesRef.current.map(node => ({ ...node, selected: false })),
+      {
+        id: uid(),
+        type: "seedream_prompt",
+        position,
+        selected: true,
+        style: { width: 440, height: 580 },
+        data: { title: "Seedream 5.5 生图导演卡", seedream_package: defaultSeedreamPackage() },
+      },
+    ]);
+  };
+
   const addVideoGeneration = async (targetPosition?: {x:number;y:number}, sourceId?:string, starterPrompt?: string) => {
     const source=nodesRef.current.find(node=>node.id===sourceId);
     const bounds=stage.current?.getBoundingClientRect();
@@ -3222,11 +3316,64 @@ function CanvasEditor({
     previousProjection.current = projection;
     return projection.nodes;
   }, [nodeSet, nodeTemplates]);
+  const getSeedanceIncomingRefs = useCallback((nodeId: string): IncomingSeedanceRef[] => {
+    const byId = new Map(nodesRef.current.map(node => [node.id, node]));
+    const items: IncomingSeedanceRef[] = [];
+    for (const edge of edgesRef.current) {
+      if (edge.target !== nodeId) continue;
+      const role = edgeRole(edge);
+      if (role !== "reference" && role !== "relation") continue;
+      const source = byId.get(edge.source);
+      if (!source) continue;
+      if (source.type === "subject") {
+        const versionId = source.data.subject?.image_version_ids?.[0] || source.data.asset_version_id;
+        if (versionId) items.push({ version_id: versionId, title: source.data.subject?.name || source.data.title || "角色主体", media_type: "image" });
+      } else if (source.type === "seedream_prompt" && source.data.seedream_package?.result_version_id) {
+        items.push({
+          version_id: source.data.seedream_package.result_version_id,
+          title: source.data.title || "Seedream 5.5 成图",
+          media_type: "image",
+        });
+      } else if (source.type === "media" && source.data.asset_version_id && ["image", "video", "audio"].includes(source.data.kind || "")) {
+        items.push({
+          version_id: source.data.asset_version_id,
+          title: source.data.title || "画布素材",
+          media_type: source.data.kind as "image" | "video" | "audio",
+        });
+      }
+    }
+    return items;
+  }, []);
+
+  const getSeedreamIncomingRefs = useCallback((nodeId: string): IncomingSeedreamRef[] => {
+    const byId = new Map(nodesRef.current.map(node => [node.id, node]));
+    const items: IncomingSeedreamRef[] = [];
+    for (const edge of edgesRef.current) {
+      if (edge.target !== nodeId) continue;
+      const role = edgeRole(edge);
+      if (role !== "reference" && role !== "relation") continue;
+      const source = byId.get(edge.source);
+      if (!source) continue;
+      if (source.type === "subject") {
+        const versionId = source.data.subject?.image_version_ids?.[0] || source.data.asset_version_id;
+        if (versionId) items.push({ version_id: versionId, title: source.data.subject?.name || source.data.title || "角色主体" });
+      } else if (source.type === "seedream_prompt" && source.data.seedream_package?.result_version_id) {
+        items.push({ version_id: source.data.seedream_package.result_version_id, title: source.data.title || "上游 Seedream 成图" });
+      } else if (source.type === "media" && source.data.asset_version_id && source.data.kind === "image") {
+        items.push({ version_id: source.data.asset_version_id, title: source.data.title || "画布图片" });
+      }
+    }
+    return items;
+  }, []);
+
   const actions: CanvasActions = useMemo(
     () => ({
       projectId: project.id,
       flushCanvas,
       getCanvasMedia,
+      getSeedanceIncomingRefs,
+      getSeedreamIncomingRefs,
+      onAssetsChange,
       preview: onPreview,
       compareFrames: setFrameComparison,
       updateSubject,
@@ -3246,6 +3393,9 @@ function CanvasEditor({
       project.id,
       flushCanvas,
       getCanvasMedia,
+      getSeedanceIncomingRefs,
+      getSeedreamIncomingRefs,
+      onAssetsChange,
       onPreview,
       openMedia,
       mediaPreview?.nodeId,
@@ -3945,6 +4095,8 @@ function CanvasEditor({
                 onSelect: () => addVideoEnhance(workflowId, contextMenu.position),
               })),
               {id:"create-camera-motion",label:"运镜",icon:<Crosshair/>,onSelect:()=>setCameraPicker(contextMenu.position)},
+              {id:"create-seedance-prompt",label:"即梦动画提示词卡 (HITL)",icon:<Clapperboard/>,onSelect:()=>addSeedancePrompt(contextMenu.position)},
+              {id:"create-seedream-prompt",label:"Seedream 5.5 生图导演卡",icon:<Brush/>,onSelect:()=>addSeedreamPrompt(contextMenu.position)},
               ...(["character", "scene", "prop"] as SubjectKind[]).map(
                 (kind) => {
                   const Icon = subjectKindIcons[kind];
@@ -4642,6 +4794,8 @@ function CanvasEditor({
                     <button key={workflowId} role="menuitem" onClick={() => { addVideoEnhance(workflowId, undefined, canEnhanceSelectedVideo ? selectedVideo?.id : undefined); setShowEnhance(false); }}><Icon size={15} />{videoEnhanceLabels[workflowId]}</button>
                   ))}
                   <button role="menuitem" onClick={() => { setCameraPicker(centerPosition()); setShowEnhance(false); }}><Crosshair size={15} />导演工具箱 · 运镜</button>
+                  <button role="menuitem" onClick={() => { addSeedancePrompt(centerPosition()); setShowEnhance(false); }}><Clapperboard size={15} />即梦动画提示词卡 (HITL)</button>
+                  <button role="menuitem" onClick={() => { addSeedreamPrompt(centerPosition()); setShowEnhance(false); }}><Brush size={15} />Seedream 5.5 生图导演卡</button>
                 </div>
               )}
             </div>

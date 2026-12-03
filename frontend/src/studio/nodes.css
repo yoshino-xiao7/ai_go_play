@@ -255,6 +255,55 @@
   .camera-motion-tuning { display: grid; gap: 6px; font-size: var(--text-sm); }
   .camera-motion-picker { display: grid; gap: 12px; padding: 18px 24px; }
 
+  /* Seedance HITL prompt delivery card */
+  .seedance-prompt-node { padding: 10px 12px; gap: 8px; overflow: hidden; }
+  .seedance-card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; font-size: 12px; }
+  .seedance-hitl-banner { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; background: var(--state-ok-soft); color: var(--state-ok); font-weight: 600; font-size: 11.5px; }
+  .seedance-char-pill { margin-left: auto; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.7); color: var(--text-strong); font-weight: 500; }
+  .seedance-spec-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .seedance-mini-input { display: flex; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-raised); height: 30px; }
+  .seedance-mini-input input { width: 100%; min-width: 0; border: 0; background: transparent; font-size: 12px; color: var(--text-strong); outline: none; }
+  .seedance-section { display: grid; gap: 5px; padding-top: 4px; border-top: 1px solid var(--line-soft); }
+  .seedance-section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 600; color: var(--text-muted); font-size: 11.5px; }
+  .seedance-head-actions { display: flex; align-items: center; gap: 5px; }
+  .seedance-inline-btn, .seedance-copy-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 11.5px; border: 1px solid var(--line); background: var(--surface-raised); color: var(--text); }
+  .seedance-inline-btn:hover { background: var(--surface-tint); }
+  .seedance-copy-btn { background: var(--accent-soft); border-color: transparent; color: var(--accent-deep); font-weight: 600; }
+  .seedance-copy-btn:disabled, .seedance-inline-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .seedance-empty-hint { color: var(--text-faint); font-size: 11.5px; margin: 0; }
+  .seedance-ref-list { display: grid; gap: 4px; }
+  .seedance-ref-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line-soft); background: var(--surface-tint); }
+  .seedance-slot-badge { flex-shrink: 0; padding: 2px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; font-size: 11px; }
+  .seedance-ref-thumb { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+  .seedance-ref-meta { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .seedance-ref-meta strong { font-size: 11.5px; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seedance-ref-meta small { font-size: 10.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seedance-ref-actions { display: flex; gap: 2px; }
+  .seedance-ref-actions button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--text-muted); }
+  .seedance-ref-actions button:hover:not(:disabled) { background: var(--surface-raised); color: var(--text-strong); }
+  .seedance-prompt-box, .seedance-notes-box { width: 100%; resize: vertical; padding: 7px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-raised); color: var(--text-strong); font: 12px/1.55 var(--font-sans); outline: none; }
+  .seedance-prompt-box:focus, .seedance-notes-box:focus { border-color: var(--accent-ring); }
+  .seedance-lint-box { padding: 6px 8px; border-radius: 6px; font-size: 11.5px; display: grid; gap: 4px; }
+  .seedance-lint-box.is-pass { background: var(--state-ok-soft); color: var(--state-ok); }
+  .seedance-lint-box.is-warn { background: rgba(235, 168, 52, 0.14); color: #8c5c00; }
+  .seedance-lint-box.is-error { background: rgba(217, 56, 72, 0.12); color: var(--state-bad); }
+  .seedance-lint-summary { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+  .seedance-lint-box ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
+  .seedance-criteria-list { display: grid; gap: 4px; }
+  .seedance-criterion { display: flex; align-items: flex-start; gap: 6px; font-size: 11.5px; color: var(--text); cursor: pointer; }
+  .seedance-cat-tag { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: var(--surface-tint); color: var(--text-muted); font-size: 10.5px; }
+  .seedance-qc-panel { display: grid; gap: 6px; padding: 6px; border-radius: 6px; background: var(--surface-tint); }
+  .seedance-qc-row { display: flex; align-items: center; gap: 8px; }
+  .seedance-result-badge { display: inline-flex; align-items: center; gap: 4px; color: var(--state-ok); font-weight: 600; font-size: 11.5px; }
+  .seedance-result-preview { width: 100%; max-height: 140px; border-radius: 6px; background: #000; }
+  .seedance-qc-selects { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .seedance-error-msg { margin: 0; color: var(--state-bad); font-size: 11.5px; }
+  .seedream-spec-banner { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; font-size: 11.5px; }
+  .seedream-edit-pair { display: grid; gap: 5px; }
+  .seedream-scope-input { width: 100%; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-raised); color: var(--text-strong); font-size: 12px; outline: none; }
+  .seedream-scope-input:focus { border-color: var(--accent-ring); }
+  .seedream-result-preview { width: 100%; max-height: 150px; object-fit: contain; border-radius: 6px; background: var(--surface-media); }
+
   /* subject node */
   .subject-node { padding: 0; }
   .subject-node-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; }

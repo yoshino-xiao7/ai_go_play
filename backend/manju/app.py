@@ -775,6 +775,62 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
         find_binary.cache_clear()
         return get_store(request).retry_task(task_id)
 
+    @application.get("/api/seedance/profiles")
+    def seedance_profiles():
+        from .seedance_prompt import EXECUTION_MODE, MODEL_PROFILES
+        return {"execution_mode": EXECUTION_MODE, "profiles": MODEL_PROFILES}
+
+    @application.post("/api/seedance/lint")
+    async def seedance_lint(request: Request):
+        from .seedance_prompt import EXECUTION_MODE, lint_seedance_prompt
+        try:
+            payload = await request.json()
+        except ValueError as error:
+            raise DomainError(422, "校验请求格式无效。", "seedance_invalid_request") from error
+        if not isinstance(payload, dict):
+            raise DomainError(422, "校验请求格式无效。", "seedance_invalid_request")
+        return lint_seedance_prompt(
+            prompt_zh=str(payload.get("prompt_zh") or ""),
+            target_model=str(payload.get("target_model") or "seedance-2.0-fast"),
+            duration_sec=float(payload.get("duration_sec") or 5),
+            shot_mode=str(payload.get("shot_mode") or "single_shot"),
+            gen_mode=str(payload.get("gen_mode") or "i2v"),
+            references=payload.get("references") if isinstance(payload.get("references"), list) else None,
+            allow_bgm=bool(payload.get("allow_bgm", False)),
+            allow_subtitles=bool(payload.get("allow_subtitles", False)),
+            execution_mode=str(payload.get("execution_mode") or EXECUTION_MODE),
+            spatial_anchors=payload.get("spatial_anchors") if isinstance(payload.get("spatial_anchors"), list) else None,
+        )
+
+    @application.get("/api/seedream/spec")
+    def seedream_spec():
+        from .seedream_prompt import SEEDREAM_55_SPEC
+        return SEEDREAM_55_SPEC
+
+    @application.post("/api/seedream/lint")
+    async def seedream_lint(request: Request):
+        from .seedream_prompt import MODEL_ID, lint_seedream_prompt
+        try:
+            payload = await request.json()
+        except ValueError as error:
+            raise DomainError(422, "校验请求格式无效。", "seedream_invalid_request") from error
+        if not isinstance(payload, dict):
+            raise DomainError(422, "校验请求格式无效。", "seedream_invalid_request")
+        return lint_seedream_prompt(
+            prompt_zh=str(payload.get("prompt_zh") or ""),
+            model=str(payload.get("model") or MODEL_ID),
+            task_type=str(payload.get("task_type") or "storyboard_keyframe"),
+            gen_mode=str(payload.get("gen_mode") or "i2i"),
+            resolution=str(payload.get("resolution") or "2K"),
+            aspect_ratio=str(payload.get("aspect_ratio") or "16:9"),
+            background=str(payload.get("background") or "auto"),
+            references=payload.get("references") if isinstance(payload.get("references"), list) else None,
+            edit_scope=str(payload.get("edit_scope") or ""),
+            preserve_list=payload.get("preserve_list") if isinstance(payload.get("preserve_list"), list) else None,
+            allow_text=bool(payload.get("allow_text", False)),
+            legacy_params=payload.get("legacy_params") if isinstance(payload.get("legacy_params"), dict) else None,
+        )
+
     @application.get("/api/events")
     async def events(request: Request, after: int | None = Query(None, ge=0)):
         try:

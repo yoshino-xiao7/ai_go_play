@@ -19,6 +19,8 @@ SKILLS = (
     'ai-go-play-h3-enhancer',
     'ai-go-play-maimai',
     'ai-go-play-director',
+    'ai-go-play-seedance-anime',
+    'seedream-5-5-anime-director',
 )
 ORIGINAL_ENTRIES = {
     'ai-go-play-h3-official': ('skills/h3-prompt-writing/SKILL.md',),
@@ -40,10 +42,30 @@ DIRECTOR_REFERENCES = (
     'references/worked-example.md',
     'references/spatial-review.md',
 )
+SEEDANCE_ANIME_REFERENCES = (
+    'references/shot-ir-schema.md',
+    'references/anime-2d-grammar.md',
+    'references/continuity-and-refs.md',
+    'references/qc-and-attribution.md',
+    'references/adapters/seedance-2.5-flash.md',
+    'references/adapters/seedance-2.0-fast.md',
+    'references/adapters/seedance-2.0-mini.md',
+)
+SEEDREAM_ANIME_REFERENCES = (
+    'references/official-spec-5-5.md',
+    'references/character-assets.md',
+    'references/space-and-cinematography.md',
+    'references/acting-and-blocking.md',
+    'references/multi-ref-and-editing.md',
+    'references/seedance-handoff.md',
+    'references/visual-qc-and-iteration.md',
+)
 # Project-authored skills ship their own references and have no upstream source archive.
 LOCAL_REFERENCES = {
     'ai-go-play-canvas': CANVAS_REFERENCES,
     'ai-go-play-director': DIRECTOR_REFERENCES,
+    'ai-go-play-seedance-anime': SEEDANCE_ANIME_REFERENCES,
+    'seedream-5-5-anime-director': SEEDREAM_ANIME_REFERENCES,
 }
 
 
@@ -140,7 +162,7 @@ def check(root=ROOT, tracked=None):
     if discovered != expected:
         missing = sorted(expected - discovered)
         extra = sorted(discovered - expected)
-        raise ValueError(f'Expected exactly five project skill entrypoints; missing={missing}, extra={extra}')
+        raise ValueError(f'Expected exactly seven project skill entrypoints; missing={missing}, extra={extra}')
     tracked = {str(name).replace('\\', '/') for name in tracked} if tracked is not None else None
     summaries = []
     for name in SKILLS:
