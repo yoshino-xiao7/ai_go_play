@@ -34,6 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--image-refs", type=int, default=None, help="Declared image reference count")
     parser.add_argument("--video-refs", type=int, default=0, help="Declared video reference count")
     parser.add_argument("--audio-refs", type=int, default=0, help="Declared audio reference count")
+    parser.add_argument("--resolution", default=None, help="Target resolution, e.g. 480p or 720p")
     parser.add_argument("--allow-bgm", action="store_true")
     parser.add_argument("--allow-subtitles", action="store_true")
     parser.add_argument("--json", action="store_true", dest="as_json")
@@ -55,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
             allow_bgm=bool(pkg.get("allow_bgm", False)),
             allow_subtitles=bool(pkg.get("allow_subtitles", False)),
             execution_mode=pkg.get("execution_mode", "human_in_the_loop_only"),
+            resolution=pkg.get("resolution"),
         )
     else:
         if not args.prompt_file:
@@ -79,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             references=refs,
             allow_bgm=args.allow_bgm,
             allow_subtitles=args.allow_subtitles,
+            resolution=args.resolution,
         )
 
     if args.as_json:

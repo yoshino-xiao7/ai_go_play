@@ -180,7 +180,7 @@ export function defaultSeedancePackage(targetModel: SeedanceModel = "seedance-2.
     allow_bgm: false,
     allow_subtitles: false,
     acceptance_criteria: [
-      { id: "S1", category: "spatial", text: "房间左右拓扑、背景墙地标与光型方向符合机位推导", checked: false },
+      { id: "SP", category: "spatial", text: "空间按导演技能验收规程 S1–S12 逐项通过；审看备注写规程编号（如“规程 S3”）", checked: false },
       { id: "A1", category: "anime", text: "全程保持手绘赛璐珞二维画风，无3D写实漂移、无多余BGM与字幕", checked: false },
       { id: "C1", category: "continuity", text: "首尾姿态与角色发型/饰物/服装保持连续，无跳边或融化", checked: false },
     ],
@@ -243,6 +243,7 @@ export function SeedancePromptFields({ projectId, value, locked, incomingRefs, o
           allow_bgm: value.allow_bgm,
           allow_subtitles: value.allow_subtitles,
           execution_mode: "human_in_the_loop_only",
+          resolution: value.resolution,
         }),
       });
       setLint(report);
@@ -339,7 +340,7 @@ export function SeedancePromptFields({ projectId, value, locked, incomingRefs, o
               target_model: nextModel,
               shot_mode: nextModel === "seedance-2.0-mini" ? "single_shot" : value.shot_mode,
               duration_sec: Math.min(value.duration_sec, cfg.maxDuration),
-              resolution: nextModel === "seedance-2.0-mini" && value.resolution === "1080p" ? "720p" : value.resolution,
+              resolution: value.resolution === "1080p" ? "720p" : value.resolution,
             });
           }}
         >
@@ -393,7 +394,7 @@ export function SeedancePromptFields({ projectId, value, locked, incomingRefs, o
         >
           <option value="480p">480p</option>
           <option value="720p">720p</option>
-          {value.target_model !== "seedance-2.0-mini" && <option value="1080p">1080p</option>}
+          {value.resolution === "1080p" && <option value="1080p">1080p（当前型号不支持，请改选）</option>}
         </StudioSelect>
 
         <StudioSelect

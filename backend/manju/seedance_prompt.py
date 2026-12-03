@@ -17,6 +17,14 @@ DEFAULT_AUDIO_LOCK_BGM = "不生成任何背景音乐"
 DEFAULT_AUDIO_LOCK_SUB = "不生成任何画面字幕"
 DEFAULT_AUDIO_LINE = "仅生成自然环境音、动作音效与角色对白，不生成任何背景音乐，不生成任何画面字幕或文字。"
 
+# Platform limits follow .agents/skills/ai-go-play-director/references/engine-profiles.md,
+# which records each source. "ref_limit_source" says whether the reference caps are the
+# platform's own ("platform") or a stricter project policy ("project").
+#   2.5 Flash: 4-30 s, 480p/720p, 10 images / 5 videos / 5 audios (BytePlus API docs as
+#              relayed by third parties; 30/10/10 belongs to Seedance 2.5 standard).
+#   2.0 Fast:  4-15 s, 480p/720p, 0-9 images / 0-3 videos / 0-3 audios (Volcengine docs;
+#              no overall file cap is documented).
+#   2.0 Mini:  platform matches 2.0 Fast; the project keeps Mini to short single shots.
 MODEL_PROFILES: dict[str, dict[str, Any]] = {
     "seedance-2.5-flash": {
         "label": "Seedance 2.5 Flash",
@@ -24,18 +32,19 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
         "min_duration_sec": 4.0,
         "max_duration_sec": 30.0,
         "warn_duration_sec": 30.0,
-        "max_image_refs": 30,
+        "max_image_refs": 10,
         "recommended_image_refs": 8,
-        "max_video_refs": 10,
-        "max_audio_refs": 10,
-        "max_total_refs": 30,
+        "max_video_refs": 5,
+        "max_audio_refs": 5,
+        "max_total_refs": 20,
+        "ref_limit_source": "platform",
         "allow_multishot": True,
         "max_shots": 8,
         "char_warn": 2400,
         "char_max": 4000,
         "max_dialogue_line_chars": 15,
         "default_resolution": "720p",
-        "supported_resolutions": ("480p", "720p", "1080p"),
+        "supported_resolutions": ("480p", "720p"),
         "requires_asset_declaration": True,
     },
     "seedance-2.0-fast": {
@@ -48,14 +57,15 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
         "recommended_image_refs": 5,
         "max_video_refs": 3,
         "max_audio_refs": 3,
-        "max_total_refs": 12,
+        "max_total_refs": 15,
+        "ref_limit_source": "platform",
         "allow_multishot": True,
         "max_shots": 3,
         "char_warn": 950,
         "char_max": 1200,
         "max_dialogue_line_chars": 15,
         "default_resolution": "720p",
-        "supported_resolutions": ("480p", "720p", "1080p"),
+        "supported_resolutions": ("480p", "720p"),
         "requires_asset_declaration": False,
     },
     "seedance-2.0-mini": {
@@ -69,6 +79,7 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
         "max_video_refs": 0,
         "max_audio_refs": 1,
         "max_total_refs": 3,
+        "ref_limit_source": "project",
         "allow_multishot": False,
         "max_shots": 1,
         "char_warn": 400,
@@ -83,6 +94,8 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
 GEN_MODES = ("i2v", "flf2v", "r2v", "extend", "t2v")
 SHOT_MODES = ("single_shot", "multi_beat")
 ASPECT_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
+# Stored packages may still carry 1080p from earlier cards. Loading keeps accepting it so old
+# canvases open; lint_seedance_prompt reports it against the target model's supported list.
 RESOLUTIONS = ("480p", "720p", "1080p")
 REF_ROLES = (
     "first_frame",
@@ -214,6 +227,7 @@ def lint_seedance_prompt(
     allow_subtitles: bool = False,
     execution_mode: str = EXECUTION_MODE,
     spatial_anchors: list[str] | None = None,
+    resolution: str | None = None,
 ) -> dict[str, Any]:
     """Run deterministic offline checks for a compiled Japanese 2D anime Seedance prompt."""
     errors: list[dict[str, str]] = []
@@ -235,6 +249,13 @@ def lint_seedance_prompt(
     profile = MODEL_PROFILES[target_model]
     text = (prompt_zh or "").strip()
     char_count = len(re.sub(r"\s+", "", text))
+    limit_note = "（项目约定，平台本身允许更多）" if profile.get("ref_limit_source") == "project" else ""
+
+    if resolution is not None and resolution not in profile["supported_resolutions"]:
+        supported = "、".join(profile["supported_resolutions"])
+        errors.append(
+            _issue("model.resolution", f"{profile['label']} 不支持 {resolution}，可选分辨率为 {supported}。")
+        )
 
     if not text:
         errors.append(_issue("prompt.empty", "中文提示词不能为空。"))
@@ -405,7 +426,7 @@ def lint_seedance_prompt(
 
         if declared_counts["image"] > profile["max_image_refs"]:
             errors.append(
-                _issue("model.ref_count", f"{profile['label']} 图片参考 {declared_counts['image']} 张超过上限 {profile['max_image_refs']} 张。")
+                _issue("model.ref_count", f"{profile['label']} 图片参考 {declared_counts['image']} 张超过上限 {profile['max_image_refs']} 张{limit_note}。")
             )
         elif declared_counts["image"] > profile["recommended_image_refs"]:
             warnings.append(
@@ -416,16 +437,25 @@ def lint_seedance_prompt(
             )
         if declared_counts["video"] > profile["max_video_refs"]:
             errors.append(
-                _issue("model.ref_count", f"{profile['label']} 视频参考 {declared_counts['video']} 个超过上限 {profile['max_video_refs']} 个。")
+                _issue("model.ref_count", f"{profile['label']} 视频参考 {declared_counts['video']} 个超过上限 {profile['max_video_refs']} 个{limit_note}。")
             )
         if declared_counts["audio"] > profile["max_audio_refs"]:
             errors.append(
-                _issue("model.ref_count", f"{profile['label']} 音频参考 {declared_counts['audio']} 个超过上限 {profile['max_audio_refs']} 个。")
+                _issue("model.ref_count", f"{profile['label']} 音频参考 {declared_counts['audio']} 个超过上限 {profile['max_audio_refs']} 个{limit_note}。")
             )
         total_refs = sum(declared_counts.values())
         if total_refs > profile["max_total_refs"]:
             errors.append(
-                _issue("model.ref_count", f"{profile['label']} 参考素材总数 {total_refs} 超过上限 {profile['max_total_refs']}。")
+                _issue("model.ref_count", f"{profile['label']} 参考素材总数 {total_refs} 超过上限 {profile['max_total_refs']}{limit_note}。")
+            )
+        if (
+            profile["family"] == "2.0"
+            and declared_counts["audio"] > 0
+            and declared_counts["image"] == 0
+            and declared_counts["video"] == 0
+        ):
+            errors.append(
+                _issue("model.audio_only", f"{profile['label']} 不支持只用音频参考，需要同时提供图片或视频参考。")
             )
 
         # Check every prompt @tag maps to a declared slot
@@ -455,7 +485,7 @@ def lint_seedance_prompt(
         for mtype, limit_key in (("image", "max_image_refs"), ("video", "max_video_refs"), ("audio", "max_audio_refs")):
             if len(prompt_slots[mtype]) > profile[limit_key]:
                 errors.append(
-                    _issue("model.ref_count", f"{profile['label']} 提示词中引用了 {len(prompt_slots[mtype])} 个 {mtype} 槽位，超过上限 {profile[limit_key]}。")
+                    _issue("model.ref_count", f"{profile['label']} 提示词中引用了 {len(prompt_slots[mtype])} 个 {mtype} 槽位，超过上限 {profile[limit_key]}{limit_note}。")
                 )
 
     has_any_ref = any(prompt_slots.values()) or bool(references)
@@ -656,6 +686,7 @@ def compile_seedance_prompt(shot_ir: dict[str, Any]) -> dict[str, Any]:
         references=normalized_refs,
         allow_bgm=allow_bgm,
         allow_subtitles=allow_subtitles,
+        resolution=resolution,
     )
     return {
         "schema_version": 1,
@@ -706,7 +737,7 @@ def default_seedance_package(target_model: str = "seedance-2.0-fast") -> dict[st
         "allow_bgm": False,
         "allow_subtitles": False,
         "acceptance_criteria": [
-            {"id": "S1", "category": "spatial", "text": "房间左右拓扑、背景墙地标与光型方向符合机位推导", "checked": False},
+            {"id": "SP", "category": "spatial", "text": "空间按导演技能验收规程 S1–S12 逐项通过；审看备注写规程编号（如“规程 S3”）", "checked": False},
             {"id": "A1", "category": "anime", "text": "全程保持手绘赛璐珞二维画风，无3D写实漂移、无多余BGM与字幕", "checked": False},
             {"id": "C1", "category": "continuity", "text": "首尾姿态与角色发型/饰物/服装保持连续，无跳边或融化", "checked": False},
         ],

@@ -401,7 +401,7 @@ def default_seedream_package(task_type: str = "seedance_first_frame") -> dict[st
             "target_seedance_node_id": "",
         },
         "acceptance_criteria": [
-            {"id": "S1", "category": "spatial", "text": "房间左右、建筑尺子（窗台/家具高度）与光源方向符合机位推导", "checked": False},
+            {"id": "SP", "category": "spatial", "text": "空间按导演技能验收规程逐项通过（左右、建筑尺子、光向等）；审看备注写规程编号（如“规程 S4”）", "checked": False},
             {"id": "A1", "category": "anime", "text": "纯净日式二维赛璐珞画风，角色发型/不对称饰物准确，无多余文字水印", "checked": False},
             {"id": "G1", "category": "grounding", "text": "手指与道具接触自然、全身鞋底稳踩地面；局部编辑非改区零漂移", "checked": False},
         ],

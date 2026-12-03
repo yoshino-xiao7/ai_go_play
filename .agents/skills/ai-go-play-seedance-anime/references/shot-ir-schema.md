@@ -59,7 +59,7 @@
 - `gen_mode`: `"i2v"` | `"flf2v"` | `"r2v"` | `"extend"` | `"t2v"`
 - `shot_mode`: `"single_shot"` | `"multi_beat"`
 - `duration_sec`: 整数或一位小数（4–30，受目标型号硬限约束）
-- `resolution`: `"480p"` | `"720p"` | `"1080p"`
+- `resolution`: `"480p"` | `"720p"`（三个目标型号都只支持这两档；旧卡片里的 `"1080p"` 仍能打开，但离线校验会报 `model.resolution`，请改选）
 - `aspect_ratio`: `"16:9"` | `"9:16"` | `"1:1"` | `"4:3"` | `"3:4"` | `"21:9"`
 - `prompt_zh`: 经离线校验后、可直接复制到即梦网页端的最终中文提示词
 - `references`: 有序数组，按即梦网页端实际上传顺序 `1..N` 排列，每项含：
@@ -72,7 +72,7 @@
   - `do_not_inherit`: 禁止迁移维度数组
   - `effective_range`: 可选生效时段（如 `"全片"` / `"0-6s"`）
 - `continuity`: `{ prev_node_id, prev_observed_end_state, expected_end_state }`
-- `acceptance_criteria`: `[{ id, category, text, checked }]`（含空间 S1–S12、二次元画风、表演与连续性条目）
+- `acceptance_criteria`: `[{ id, category, text, checked }]`（空间总项默认编号 `SP`，具体问题在审看备注里写导演规程编号如“规程 S3”；另有二次元画风 `A1`、连续性 `C1` 等条目。不要用 `S1`–`S12` 作卡片条目编号，避免和规程编号混淆）
 - `allow_bgm`: 布尔，默认 `false`
 - `allow_subtitles`: 布尔，默认 `false`
 - `result_version_id`: 人类从即梦下载并回导后的视频版本 ID（初始 `null`）

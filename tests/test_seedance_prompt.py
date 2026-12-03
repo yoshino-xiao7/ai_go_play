@@ -332,3 +332,77 @@ def test_skill_cli_check_seedance_prompt(tmp_path):
     bad_file = tmp_path / "bad.txt"
     bad_file.write_text("一段没有声音常量和媒介锁的错误短句。", encoding="utf-8")
     assert mod.main(["--model", "seedance-2.0-mini", "--duration", "12", "--prompt-file", str(bad_file)]) == 1
+
+
+AUDIO_CONSTANT = "仅生成自然环境音、动作音效与角色对白，不生成任何背景音乐，不生成任何画面字幕或文字。"
+
+
+def test_model_profiles_match_documented_platform_limits():
+    flash = MODEL_PROFILES["seedance-2.5-flash"]
+    # 30 images / 10 videos / 10 audios belong to Seedance 2.5 standard, not Flash.
+    assert (flash["max_image_refs"], flash["max_video_refs"], flash["max_audio_refs"]) == (10, 5, 5)
+    fast = MODEL_PROFILES["seedance-2.0-fast"]
+    assert (fast["max_image_refs"], fast["max_video_refs"], fast["max_audio_refs"]) == (9, 3, 3)
+    for profile in MODEL_PROFILES.values():
+        assert profile["supported_resolutions"] == ("480p", "720p")
+    assert MODEL_PROFILES["seedance-2.0-mini"]["ref_limit_source"] == "project"
+
+
+def test_lint_flags_flash_image_cap_and_unsupported_resolution():
+    refs = [{"slot": f"@图片{i}", "media_type": "image"} for i in range(1, 12)]
+    tags = "".join(f"@图片{i}" for i in range(1, 12))
+    report = lint_seedance_prompt(
+        prompt_zh=f"手绘日式二维赛璐珞动画。【素材声明】{tags} 锁定角色外观，不参考白底。镜头1 ｜ 0.0–5.0s ｜ 中景，固定机位，她轻轻抬头。【声音】{AUDIO_CONSTANT}",
+        target_model="seedance-2.5-flash",
+        duration_sec=5,
+        gen_mode="r2v",
+        references=refs,
+        resolution="1080p",
+    )
+    codes = {item["code"] for item in report["errors"]}
+    assert {"model.ref_count", "model.resolution"} <= codes
+
+    ok = lint_seedance_prompt(
+        prompt_zh=f"手绘日式二维赛璐珞动画。以@图片1为首帧，她轻轻抬头。【声音】{AUDIO_CONSTANT}",
+        target_model="seedance-2.0-fast",
+        duration_sec=5,
+        references=[{"slot": "@图片1", "media_type": "image"}],
+        resolution="720p",
+    )
+    assert "model.resolution" not in {item["code"] for item in ok["errors"]}
+
+
+def test_lint_rejects_audio_only_reference_for_seedance_2_0():
+    report = lint_seedance_prompt(
+        prompt_zh=f"手绘日式二维赛璐珞动画。她轻声说话，音色参考@音频1。【声音】{AUDIO_CONSTANT}",
+        target_model="seedance-2.0-fast",
+        duration_sec=5,
+        gen_mode="r2v",
+        references=[{"slot": "@音频1", "media_type": "audio"}],
+    )
+    assert "model.audio_only" in {item["code"] for item in report["errors"]}
+
+
+def test_legacy_1080p_card_still_loads_and_default_criteria_avoid_protocol_ids():
+    pkg = {**default_seedance_package("seedance-2.0-fast"), "resolution": "1080p"}
+    assert normalize_seedance_package(pkg)["resolution"] == "1080p"
+
+    ids = [item["id"] for item in default_seedance_package()["acceptance_criteria"]]
+    assert "SP" in ids
+    assert not any(cid in {f"S{n}" for n in range(1, 13)} for cid in ids)
+
+
+def test_lint_api_passes_resolution(tmp_path):
+    app = create_app(data_dir=tmp_path / "library", config_file=tmp_path / "config.json")
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/seedance/lint",
+            json={
+                "prompt_zh": f"手绘日式二维赛璐珞动画。她轻轻抬头。【声音】{AUDIO_CONSTANT}",
+                "target_model": "seedance-2.0-mini",
+                "duration_sec": 5,
+                "resolution": "1080p",
+            },
+        )
+        assert response.status_code == 200
+        assert "model.resolution" in {item["code"] for item in response.json()["errors"]}

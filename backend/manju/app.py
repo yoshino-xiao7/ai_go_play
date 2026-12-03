@@ -800,6 +800,7 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
             allow_subtitles=bool(payload.get("allow_subtitles", False)),
             execution_mode=str(payload.get("execution_mode") or EXECUTION_MODE),
             spatial_anchors=payload.get("spatial_anchors") if isinstance(payload.get("spatial_anchors"), list) else None,
+            resolution=str(payload["resolution"]) if payload.get("resolution") else None,
         )
 
     @application.get("/api/seedream/spec")

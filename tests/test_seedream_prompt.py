@@ -297,3 +297,9 @@ def test_skill_cli_check_seedream_prompt(tmp_path):
     bad_file = tmp_path / "bad.txt"
     bad_file.write_text("改一下图1的背景。", encoding="utf-8")
     assert mod.main(["--task", "local_edit", "--mode", "i2i", "--resolution", "2K", "--refs", "1", "--prompt-file", str(bad_file)]) == 1
+
+
+def test_default_criteria_avoid_spatial_protocol_ids():
+    ids = [item["id"] for item in default_seedream_package()["acceptance_criteria"]]
+    assert "SP" in ids
+    assert not any(cid in {f"S{n}" for n in range(1, 13)} for cid in ids)
