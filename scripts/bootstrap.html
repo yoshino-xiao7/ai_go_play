@@ -1,41 +1,198 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>准备 ai-go-play</title>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fff7fa">
+<title>准备 ai-go-play</title>
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100svh;background:#181617;color:#f4eef1;font:15px/1.6 'Segoe UI','Microsoft YaHei',sans-serif;display:grid;place-items:center;padding:30px}.shell{width:min(620px,100%)}.brand{display:flex;align-items:center;gap:12px;margin-bottom:72px;font-weight:600;letter-spacing:.02em}.mark{width:28px;height:28px;border:1px solid #f3abc2;border-radius:8px;display:grid;place-items:center;color:#f3abc2}small{color:#f3abc2;letter-spacing:.16em}h1{font-size:clamp(28px,5vw,42px);font-weight:500;letter-spacing:-.04em;margin:16px 0}p{color:#b6a9af}.track{height:3px;background:#3b3337;margin:36px 0 18px;overflow:hidden}.track span{display:block;background:#f3abc2;height:100%;transition:width .4s;width:4%}.meta{display:flex;justify-content:space-between;color:#b6a9af;font-size:13px}button{background:#f3abc2;border:0;color:#2d1720;padding:12px 22px;border-radius:8px;font:inherit;cursor:pointer;margin-top:24px}button:hover{background:#ffd0df}button:focus-visible{outline:2px solid white;outline-offset:4px}pre{white-space:pre-wrap;word-break:break-word;color:#e5a6ac;background:#242022;border-radius:8px;padding:16px;font-size:12px;max-height:250px;overflow:auto}footer{margin-top:70px;color:#8e8189;font-size:12px}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style><main class="shell"><div class="brand"><span class="mark">↗</span>ai-go-play</div><small>LOCAL CREATIVE WORKSPACE</small><h1>正在准备你的创作空间</h1><p>第一次启动会自动准备运行环境。保持此页面打开，完成后将进入安装向导。</p><div class="track" role="progressbar" aria-label="环境准备进度"><span id="bar"></span></div><div class="meta"><span id="phase" aria-live="polite">正在检查本机环境</span><span id="percent">0%</span></div><pre id="error" hidden></pre><button id="retry" hidden>重试准备环境</button><footer>运行环境保存在项目目录 · 无需手动执行命令</footer></main>
+  :root {
+    --bg: #fff7fa;
+    --bg-glow: rgba(242, 125, 166, 0.24);
+    --card: rgba(255, 250, 252, 0.9);
+    --line: rgba(214, 124, 158, 0.24);
+    --rim: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 14px 36px -10px rgba(196, 98, 134, 0.18);
+    --ink-strong: #432634;
+    --ink: #5d3b4b;
+    --ink-muted: #8a6476;
+    --accent: #f27da6;
+    --accent-hover: #e86796;
+    --accent-soft: rgba(242, 125, 166, 0.14);
+    --on-accent: #ffffff;
+    --track: #fceef3;
+    --err-bg: rgba(224, 82, 114, 0.1);
+    --err-ink: #c63759;
+    --input-bg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #08090d;
+      --bg-glow: rgba(229, 143, 174, 0.18);
+      --card: rgba(18, 20, 28, 0.84);
+      --line: rgba(255, 255, 255, 0.12);
+      --rim: inset 0 1px 1px rgba(255, 255, 255, 0.22), 0 18px 44px -10px rgba(0, 0, 0, 0.65);
+      --ink-strong: #f6f6f9;
+      --ink: #dfdfe6;
+      --ink-muted: #9da0b3;
+      --accent: #e58fae;
+      --accent-hover: #f0a3be;
+      --accent-soft: rgba(229, 143, 174, 0.16);
+      --on-accent: #150d12;
+      --track: rgba(255, 255, 255, 0.1);
+      --err-bg: rgba(232, 104, 119, 0.14);
+      --err-ink: #f08a96;
+      --input-bg: #141620;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100svh; padding: 24px;
+    background: radial-gradient(880px 460px at 80% -10%, var(--bg-glow), transparent 62%), var(--bg);
+    color: var(--ink);
+    font: 14.5px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    display: grid; place-items: center;
+    transition: opacity .22s ease;
+  }
+  body.leaving { opacity: 0; }
+  .shell {
+    width: min(540px, 100%); padding: 36px 34px 30px; border-radius: 20px;
+    background: var(--card); border: 1px solid var(--line);
+    backdrop-filter: blur(22px) saturate(160%); box-shadow: var(--rim);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; font-weight: 650; color: var(--ink-strong); }
+  .mark {
+    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
+    background: var(--accent-soft); border: 1px solid var(--line); color: var(--accent);
+  }
+  .mark svg { width: 22px; height: 22px; animation: spin 18s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  small { display: block; color: var(--accent); font: 600 11px/1 ui-monospace, Consolas, monospace; letter-spacing: .18em; }
+  h1 { font-size: clamp(22px, 3.6vw, 30px); font-weight: 700; letter-spacing: -.02em; color: var(--ink-strong); margin: 10px 0 8px; }
+  p { color: var(--ink-muted); margin: 0; }
+  .track { height: 6px; border-radius: 999px; background: var(--track); margin: 28px 0 12px; overflow: hidden; }
+  .track span {
+    display: block; height: 100%; width: 4%; border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent), var(--accent-hover));
+    transition: width .32s cubic-bezier(.16, 1, .3, 1);
+  }
+  .track.indeterminate span { width: 40% !important; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  .meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--ink); font-size: 13px; font-weight: 500; }
+  #percent { font: 600 12.5px ui-monospace, Consolas, monospace; color: var(--ink-muted); }
+  #detail { margin-top: 8px; font-size: 12.5px; color: var(--ink-muted); }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+  .controls[hidden] { display: none; }
+  select {
+    padding: 10px 12px; background: var(--input-bg); color: var(--ink-strong);
+    border: 1px solid var(--line); border-radius: 10px; font: inherit;
+  }
+  button {
+    background: var(--accent); border: 0; color: var(--on-accent);
+    padding: 10px 20px; border-radius: 999px; font: 600 13.5px/1 inherit; cursor: pointer;
+    transition: background .16s ease, transform .12s ease;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:active { transform: scale(0.97); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  pre {
+    white-space: pre-wrap; word-break: break-word; color: var(--err-ink);
+    background: var(--err-bg); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px; font-size: 12px; max-height: 220px; overflow: auto; margin: 16px 0 0;
+  }
+  footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink-muted); font-size: 12px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+<main class="shell">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 40 40">
+        <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="2.4" />
+        <circle cx="20" cy="20" r="5.5" fill="currentColor" />
+        <circle cx="20" cy="8.5" r="2.6" fill="currentColor" />
+        <circle cx="31.5" cy="20" r="2.6" fill="currentColor" />
+        <circle cx="20" cy="31.5" r="2.6" fill="currentColor" />
+        <circle cx="8.5" cy="20" r="2.6" fill="currentColor" />
+      </svg>
+    </span>
+    ai-go-play
+  </div>
+  <small>LOCAL CREATIVE WORKSPACE</small>
+  <h1>正在准备你的创作空间</h1>
+  <p>正在检查或更新本地运行环境，已有依赖会自动复用。保持此页面打开，完成后将自动进入工作台。</p>
+  <div class="track" role="progressbar" aria-label="环境准备进度"><span id="bar"></span></div>
+  <div class="meta"><span id="phase" aria-live="polite">正在检查本机环境</span><span id="percent">0%</span></div>
+  <p id="detail" hidden></p>
+  <pre id="error" hidden></pre>
+  <div id="controls" class="controls" hidden>
+    <select id="source" aria-label="重试下载源">
+      <option value="auto">自动选择下载源</option>
+      <option value="china">优先国内源</option>
+      <option value="overseas">优先海外源</option>
+    </select>
+    <button id="retry" type="button">重试准备环境</button>
+  </div>
+  <footer>运行环境保存在项目目录 · 第二次启动会直接复用已就绪环境</footer>
+</main>
 <script>
-const phase=document.getElementById('phase'),error=document.getElementById('error'),retry=document.getElementById('retry');
-const source=document.createElement('select');
-source.setAttribute('aria-label','重试下载源');
-source.hidden=true;
-source.style.cssText='margin:24px 12px 0 0;padding:12px;background:#242022;color:inherit;border:1px solid #54454d;border-radius:8px;font:inherit';
-for(const [value,label] of [['auto','自动选择下载源'],['china','优先国内源'],['overseas','优先海外源']])source.add(new Option(label,value));
-retry.before(source);
-const track=document.querySelector('.track'),bar=document.getElementById('bar'),percent=document.getElementById('percent');
-const detail=document.createElement('p');
-detail.hidden=true;
-detail.style.fontSize='13px';
-error.before(detail);
-retry.onclick=async()=>{try{const r=await fetch('/retry/__RETRY_TOKEN__/'+source.value,{method:'POST'});if(!r.ok)throw Error('重试请求失败');retry.hidden=true;source.hidden=true;phase.textContent='正在重试'}catch(e){error.textContent=String(e);error.hidden=false}};
-async function poll(){
-    try {
-        const r=await fetch('/status',{cache:'no-store'});
-        if(!r.ok)throw Error();
-        const s=await r.json();
-        const p=Math.round((s.progress||0)*100);
-        phase.textContent=s.phase||'正在准备';
-        bar.style.width=p+'%';
-        percent.textContent=s.indeterminate?'':p+'%';
-        if(s.indeterminate)track.removeAttribute('aria-valuenow');
-        else track.setAttribute('aria-valuenow',String(p));
-        detail.hidden=!s.detail;
-        detail.textContent=s.detail||'';
-        error.hidden=!s.error;
-        error.textContent=s.error||'';
-        retry.hidden=s.status!=='failed';
-        source.hidden=retry.hidden;
-        if(s.status==='ready'&&s.url){location.replace(s.url);return}
-    }catch{phase.textContent='正在连接本机启动服务…'}
-    setTimeout(poll,800);
+const phase = document.getElementById('phase');
+const error = document.getElementById('error');
+const retry = document.getElementById('retry');
+const source = document.getElementById('source');
+const controls = document.getElementById('controls');
+const track = document.querySelector('.track');
+const bar = document.getElementById('bar');
+const percent = document.getElementById('percent');
+const detail = document.getElementById('detail');
+
+const labels = {
+  'Preparing local environment': '正在检查本地运行环境',
+  'Downloading environment manager': '正在准备环境管理器',
+  'Installing private Python': '正在检查内置 Python',
+  'Ready': '本机服务已就绪，正在进入工作台',
+};
+
+retry.onclick = async () => {
+  try {
+    const r = await fetch('/retry/__RETRY_TOKEN__/' + source.value, { method: 'POST' });
+    if (!r.ok) throw Error('重试请求失败');
+    controls.hidden = true;
+    error.hidden = true;
+    phase.textContent = '正在重试准备环境';
+  } catch (e) {
+    error.textContent = String(e);
+    error.hidden = false;
+  }
+};
+
+async function poll() {
+  try {
+    const r = await fetch('/status', { cache: 'no-store' });
+    if (!r.ok) throw Error();
+    const s = await r.json();
+    const p = Math.max(0, Math.min(100, Math.round((s.progress || 0) * 100)));
+    phase.textContent = labels[s.phase] || s.phase || '正在准备环境';
+    bar.style.width = Math.max(4, p) + '%';
+    track.classList.toggle('indeterminate', !!s.indeterminate);
+    percent.textContent = s.indeterminate ? '' : p + '%';
+    if (s.indeterminate) track.removeAttribute('aria-valuenow');
+    else track.setAttribute('aria-valuenow', String(p));
+    detail.hidden = !s.detail;
+    detail.textContent = s.detail || '';
+    error.hidden = !s.error;
+    error.textContent = s.error || '';
+    controls.hidden = s.status !== 'failed';
+    if (s.status === 'ready' && s.url) {
+      bar.style.width = '100%';
+      percent.textContent = '100%';
+      phase.textContent = '本机服务已就绪，正在进入工作台…';
+      document.body.classList.add('leaving');
+      setTimeout(() => location.replace(s.url), 160);
+      return;
+    }
+  } catch {
+    phase.textContent = '正在连接本机启动服务…';
+  }
+  setTimeout(poll, 350);
 }
 poll();
-</script></html>
+</script>
+</html>

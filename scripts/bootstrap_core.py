@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,19 +18,36 @@ from manju.download_sources import run_from_registry
 
 def source_fingerprints(project):
     frontend = hashlib.sha256()
+    frontend_deps = hashlib.sha256()
     files = []
     for directory, folders, names in os.walk(project / 'frontend'):
         folders[:] = [name for name in folders if name not in ('node_modules', 'dist', '.git')]
         files.extend(Path(directory) / name for name in names if not name.endswith('.tsbuildinfo'))
     for file in sorted(files):
         if file.is_file():
-            frontend.update(file.relative_to(project).as_posix().encode())
-            frontend.update(file.read_bytes())
+            relative = file.relative_to(project).as_posix().encode()
+            data = file.read_bytes()
+            frontend.update(relative)
+            frontend.update(data)
+            if file.parent == project / 'frontend' and file.name in ('package.json', 'package-lock.json'):
+                frontend_deps.update(relative)
+                frontend_deps.update(data)
     dependencies = (project / 'requirements.lock').read_bytes() + (project / 'pyproject.toml').read_bytes()
-    return {'dependencies': hashlib.sha256(dependencies).hexdigest(), 'frontend': frontend.hexdigest()}
+    return {
+        'dependencies': hashlib.sha256(dependencies).hexdigest(),
+        'frontend': frontend.hexdigest(),
+        'frontend_deps': frontend_deps.hexdigest(),
+    }
 
 
 def dependencies_ready(python):
+    required = ('manju.cli', 'fastapi', 'uvicorn', 'multipart', 'PIL', 'httpx', 'psutil', 'websocket')
+    try:
+        same_python = Path(sys.executable).resolve() == Path(python).resolve()
+    except OSError:
+        same_python = False
+    if same_python:
+        return sys.version_info >= (3, 12) and all(importlib.util.find_spec(name) is not None for name in required)
     check = 'import sys, manju.cli, fastapi, uvicorn, multipart, PIL, httpx, psutil, websocket; assert sys.version_info >= (3, 12)'
     try:
         return subprocess.run([str(python), '-I', '-c', check], capture_output=True, timeout=20,
@@ -58,6 +76,38 @@ def environment_ready(project):
         return find_system_media(os.environ, media) == {name: media.get(name) for name in names}
     return all(isinstance(media.get(name), str) and usable_media_binary(Path(media[name]), name, os.environ)
                for name in names)
+
+
+def reusable_node(runtime, spec, env):
+    version_dir = 'node-' + spec['version']
+    expected = spec['sha256']
+    for candidate in (runtime / version_dir, runtime / 'tools' / version_dir):
+        exe = candidate / 'node.exe'
+        marker = candidate / '.manju-source.json'
+        if not exe.is_file() or not marker.is_file():
+            continue
+        saved = read_stamp(marker)
+        if saved.get('archive_sha256') != expected:
+            continue
+        try:
+            probe = subprocess.run([str(exe), '--version'], env=env, stdin=subprocess.DEVNULL,
+                                   capture_output=True, timeout=8,
+                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            if probe.returncode == 0:
+                return candidate
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return None
+
+
+def frontend_dependencies_ready(project, previous, fingerprints):
+    modules = project / 'frontend/node_modules'
+    if not modules.is_dir():
+        return False
+    lock_file = project / 'frontend/package-lock.json'
+    if lock_file.is_file() and not (modules / '.package-lock.json').is_file():
+        return False
+    return previous.get('frontend_deps') == fingerprints['frontend_deps']
 
 
 def prepare_media(project, runtime, env, status):
@@ -90,7 +140,13 @@ def prepare_media(project, runtime, env, status):
     try:
         settings = project / '.manju/local-ai-paths.json'
         existing = load_media_settings(settings)
-        binaries = find_system_media(env, existing)
+        if not any(env.get(f'MANJU_{name.upper()}') for name in ('ffmpeg', 'ffprobe')) and all(
+            isinstance(existing.get(name), str) and Path(existing[name]).is_file() and usable_media_binary(Path(existing[name]), name, env)
+            for name in ('ffmpeg', 'ffprobe')
+        ):
+            binaries = {name: existing[name] for name in ('ffmpeg', 'ffprobe')}
+        else:
+            binaries = find_system_media(env, existing)
         if binaries:
             stage('已找到可用的 FFmpeg 和 FFprobe', .95)
         else:
@@ -155,20 +211,23 @@ def bootstrap(project, uv, state_dir):
         install_from_registry('pypi', [uv, 'pip', 'install', '--python', python, '-c', project / 'requirements.lock', '-e', project],
                               'dependencies.log', '安装 Python 项目依赖', .25)
     if previous.get('frontend') != fingerprints['frontend'] or not (project / 'frontend/dist/index.html').is_file():
-        status('准备网页运行环境', .4)
-        def report_node(event, *, host='', **_):
-            if event == 'connect':
-                status('准备网页运行环境', .4, detail=f'下载 Node.js：{host}')
-        destination = runtime / ('node-' + sources['node']['version'])
-        if destination.exists() and not (destination / '.manju-source.json').is_file():
-            destination = runtime / 'tools' / destination.name
-        node = unpack(download(sources['node'], runtime / 'downloads', on_progress=report_node, timeout=25, env=env),
-                      destination, sources['node']['sha256'])
+        node = reusable_node(runtime, sources['node'], env)
+        if node is None:
+            status('准备网页运行环境', .4)
+            def report_node(event, *, host='', **_):
+                if event == 'connect':
+                    status('准备网页运行环境', .4, detail=f'下载 Node.js：{host}')
+            destination = runtime / ('node-' + sources['node']['version'])
+            if destination.exists() and not (destination / '.manju-source.json').is_file():
+                destination = runtime / 'tools' / destination.name
+            node = unpack(download(sources['node'], runtime / 'downloads', on_progress=report_node, timeout=25, env=env),
+                          destination, sources['node']['sha256'])
         env['PATH'] = str(node) + os.pathsep + env.get('PATH', '')
-        status('安装网页依赖', .55)
         npm = [node / 'node.exe', node / 'node_modules/npm/bin/npm-cli.js', '--prefix', project / 'frontend']
-        install_from_registry('npm', [*npm, 'ci', '--no-audit', '--no-fund'],
-                              'frontend.log', '安装网页依赖', .55)
+        if not frontend_dependencies_ready(project, previous, fingerprints):
+            status('安装网页依赖', .55)
+            install_from_registry('npm', [*npm, 'ci', '--no-audit', '--no-fund'],
+                                  'frontend.log', '安装网页依赖', .55)
         status('构建创作工作台', .7)
         run([*npm, 'run', 'build'], 'frontend.log')
     prepare_media(project, runtime, env, status)

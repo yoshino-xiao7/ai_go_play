@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [int]$Port = 8765,
     [string]$DataDir,
@@ -16,7 +16,22 @@ $url = "http://127.0.0.1:$Port"
 $runtime = Join-Path $env:LOCALAPPDATA 'Manju\run'
 $bootstrapOpened = $false
 
+function Test-LocalPortOpen([int]$TargetPort, [int]$TimeoutMs = 120) {
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    try {
+        $iar = $tcp.BeginConnect('127.0.0.1', $TargetPort, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne($TimeoutMs, $false)) { return $false }
+        $tcp.EndConnect($iar)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $tcp.Dispose()
+    }
+}
+
 function Get-ManjuHealth {
+    if (-not (Test-LocalPortOpen $Port 120)) { return $null }
     try {
         $health = Invoke-RestMethod -Uri "$url/api/health" -TimeoutSec 2
         if ($health.ok -eq $true -and $health.version -and $health.root) {
@@ -173,10 +188,10 @@ except (OSError, ValueError, RuntimeError) as error:
     $process = Get-Process -Id $serverProcessId
     $deadline = (Get-Date).AddSeconds(25)
     do {
-        Start-Sleep -Milliseconds 250
         $process.Refresh()
         if ($process.HasExited) { throw "Service exited. Read '$stderr' for the error." }
         $health = Get-ManjuHealth
+        if (-not $health) { Start-Sleep -Milliseconds 120 }
     } while (-not $health -and (Get-Date) -lt $deadline)
     if (-not $health) { throw "Service is still starting. Read '$stderr', then open $url." }
     if ($defaultConfiguration -and -not (Test-Path -LiteralPath $anchorPath)) {
@@ -196,7 +211,7 @@ except (OSError, ValueError, RuntimeError) as error:
     Write-Host "Logs: $runtime"
     $bootstrapStatus = Join-Path $workspace '.manju\bootstrap\status.json'
     if ($preparing -or $bootstrapOpened) {
-        [IO.File]::WriteAllText($bootstrapStatus, (@{status='ready';phase='Ready';progress=1;url=$url} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText($bootstrapStatus, (@{status='ready';phase='本机服务已就绪，正在进入工作台';progress=1;url=$url} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
     }
     if (-not $NoBrowser -and -not $bootstrapOpened) { Start-Process $url }
     break

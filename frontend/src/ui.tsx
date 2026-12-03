@@ -1,8 +1,67 @@
-import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import { Component, useEffect, useRef } from "react";
+import type { ErrorInfo, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, X, LoaderCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft, X, LoaderCircle } from "lucide-react";
 import { useLayer } from "./shell/layers";
+
+type ErrorBoundaryProps = {
+  children: ReactNode;
+  resetKey?: string | number;
+  title?: string;
+  compact?: boolean;
+  onReset?: () => void;
+};
+
+type ErrorBoundaryState = { error: Error | null };
+
+export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[ai-go-play] UI render error:", error, info.componentStack);
+  }
+
+  componentDidUpdate(previous: ErrorBoundaryProps) {
+    if (this.state.error && previous.resetKey !== this.props.resetKey) {
+      this.setState({ error: null });
+    }
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    const message = this.state.error.message || String(this.state.error);
+    return (
+      <div className={this.props.compact ? "ui-error-boundary is-compact" : "ui-error-boundary"} role="alert">
+        <div className="ui-error-boundary-head">
+          <AlertCircle size={this.props.compact ? 16 : 20} />
+          <strong>{this.props.title || "当前视图渲染异常"}</strong>
+        </div>
+        <p>{message}</p>
+        <div className="ui-error-boundary-actions">
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => {
+              this.setState({ error: null });
+              this.props.onReset?.();
+            }}
+          >
+            重试加载
+          </button>
+          {!this.props.compact && (
+            <button type="button" className="button primary" onClick={() => location.reload()}>
+              刷新页面
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+}
 
 export function Modal({
   title,

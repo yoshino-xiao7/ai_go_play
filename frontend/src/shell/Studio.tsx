@@ -9,7 +9,7 @@ import CommandPalette, { useCommandPaletteHotkey } from "./CommandPalette";
 import { installFx, withViewTransition } from "./fx";
 import { api, uploadAsset } from "../api";
 import type { Project, SetuUser, ShareStatus } from "../types";
-import { EmptyState, Loading, Modal } from "../ui";
+import { EmptyState, ErrorBoundary, Loading, Modal } from "../ui";
 import ExitApplication from "../ExitApplication";
 import { AssetInspector, Library, Projects, StorageSettings, Trash } from "../Pages";
 import EnginePill from "./EnginePill";
@@ -389,7 +389,11 @@ export default function Studio() {
 
       <main className={`stage ${projectId ? "is-canvas" : "is-page"}`}>
         <ShellSlotsContext.Provider value={slots}>
-          <div className="stage-view" key={projectId ? `canvas:${projectId}` : section}>{view}</div>
+          <div className="stage-view" key={projectId ? `canvas:${projectId}` : section}>
+            <ErrorBoundary resetKey={projectId ? `canvas:${projectId}:${canvasView}` : section} title="页面显示遇到异常">
+              {view}
+            </ErrorBoundary>
+          </div>
         </ShellSlotsContext.Provider>
       </main>
 
