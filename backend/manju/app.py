@@ -354,8 +354,8 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
         return application.state.generations.video.update(payload)
 
     @application.get("/api/video/workflow")
-    def video_workflow(mode: str = "text", engine: str = "native"):
-        return application.state.generations.video.template(mode,engine)
+    def video_workflow(mode: str = "text", engine: str = "native", preset: str | None = None):
+        return application.state.generations.video.template(mode,engine,preset)
 
     @application.get("/api/voice-design/settings")
     def voice_design_settings():

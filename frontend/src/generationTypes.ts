@@ -97,7 +97,7 @@ export type GenerationRequest = {
 };
 
 export type VideoEngine = "native"|"director"|"turbo";
-export type VideoOptions = {engine?:VideoEngine;sampler?:"res_multistep"|"euler";scheduler?:"simple"|"beta"|"normal";ref_image_size?:"match"|"1024"|"1280"|"1536"|"max"};
+export type VideoOptions = {engine?:VideoEngine;preset?:string;sampler?:"res_multistep"|"euler";scheduler?:"simple"|"beta"|"normal";ref_image_size?:"match"|"1024"|"1280"|"1536"|"max"};
 export const VIDEO_INTERPOLATE_WORKFLOW = "builtin-video-interpolate-local";
 export const VIDEO_UPSCALE_WORKFLOW = "builtin-video-upscale-local";
 export const VIDEO_WATERMARK_WORKFLOW = "builtin-video-watermark-local";

@@ -142,6 +142,7 @@ export function roundChanges(previous: GenerationJob | undefined, job: Generatio
     add("mode", "视频模式", a.video_mode, b.video_mode);
     add("duration", "时长", a.duration, b.duration);
     add("engine", "引擎", a.video_options?.engine, b.video_options?.engine);
+    add("preset", "本地工作流", a.video_options?.preset, b.video_options?.preset);
   }
   return out;
 }

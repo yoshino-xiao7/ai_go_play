@@ -24,6 +24,10 @@ Invoke-RestMethod http://127.0.0.1:8780/api/health
 | /api/system/shutdown | 退出预检与显式确认 |
 | /api/events | SSE 变化通知 |
 
+本地 H3 Turbo 可选工作流存放在当前资料库的 `workflows/h3-turbo/<id>.json`。例如 `studio.json` 可写为 `{"name":"工作室镜头","lora_name":"studio.safetensors","strength_model":1.0}`。文件名使用小写字母、数字、连字符或下划线，首字符为字母或数字。`lora_name` 使用 ComfyUI 模型列表中的名称。配置、模型和加载节点齐全时，该条目出现在视频卡的模型菜单。移走 JSON 后，下次打开菜单即隐藏。选择条目会在原有 Turbo 采样前加载指定的模型 LoRA，已提交任务保存当次配置。
+
+`GET /api/video/settings` 的 `turbo_presets` 返回可用条目。以 `video_options: {"engine":"turbo","preset":"studio"}` 提交全参考视频，或通过 `GET /api/video/workflow?mode=reference&engine=turbo&preset=studio` 查看 ComfyUI API 图。
+
 `GET /api/comfy` 返回当前引擎的状态和队列。`POST /api/comfy/start` 的空请求体或 `{}` 沿用已保存的启动配置。当状态含 `supports_start_options: true` 时，客户端还可发送 `{"auto_discover":true}`。尚未配置时，服务会使用上次停止且可验证的外部安装，或在常用位置完整扫描到唯一安装后保存并启动。没有候选时返回 `comfy_installation_not_found`。存在多个候选或有候选但扫描未完成时，返回 `comfy_installation_ambiguous` 和候选列表。用户明确选择后可发送 `installation_path` 和可选的 `port`，一次完成保存与启动。
 
 托管实例沿用 `can_stop`。已识别的外部本机 ComfyUI 会额外返回 `external_stop_target`。客户端在用户点击停止时将这个实例标识连同 `force: false` 提交到 `POST /api/comfy/stop`，然后轮询状态直到进程退出。队列有任务或无法读取时，服务返回 HTTP 409 和 `comfy_queue_busy`。用户确认中断后，可用同一标识和 `force: true` 重试。若返回 `comfy_external_changed`，应刷新并让用户重新选择目标。旧客户端的无标识请求只作用于托管实例。

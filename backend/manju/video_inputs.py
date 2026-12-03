@@ -104,9 +104,18 @@ def validate_guide(guide, version, length):
 
 
 def normalize_options(value):
-    if not isinstance(value, dict) or set(value) - VIDEO_OPTIONS.keys() or any(v not in OPTION_VALUES[k] for k, v in value.items()):
+    if not isinstance(value, dict):
         raise DomainError(422, "视频流程选项无效。", "video_options_invalid")
-    return dict(TURBO_OPTIONS) if value.get("engine") == "turbo" else {**VIDEO_OPTIONS, **value}
+    value = dict(value)
+    preset = value.pop("preset", None)
+    if preset is not None and (value.get("engine") != "turbo" or not isinstance(preset, str)
+                               or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,79}", preset)):
+        raise DomainError(422, "本地 Turbo 工作流标识无效。", "video_options_invalid")
+    if set(value) - VIDEO_OPTIONS.keys() or any(v not in OPTION_VALUES[k] for k, v in value.items()):
+        raise DomainError(422, "视频流程选项无效。", "video_options_invalid")
+    if value.get("engine") == "turbo":
+        return {**TURBO_OPTIONS, **({"preset": preset} if preset else {})}
+    return {**VIDEO_OPTIONS, **value}
 
 
 def normalize_inputs(request, raw_references):
