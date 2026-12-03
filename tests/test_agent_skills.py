@@ -86,7 +86,7 @@ def test_fresh_distribution_checks_with_stdlib_only_and_network_forbidden(distri
         "ai-go-play-canvas", "ai-go-play-director", *SOURCE_NAMES,
     }
     local = {skill["name"]: skill for skill in report["skills"] if "local_references" in skill}
-    assert local["ai-go-play-director"]["local_references"] == 4
+    assert local["ai-go-play-director"]["local_references"] == 5
     sources = {skill["name"]: skill for skill in report["skills"] if "source_files" in skill}
     assert len(sources) == 3
     assert all(skill["source_files"] > 0 for skill in sources.values())

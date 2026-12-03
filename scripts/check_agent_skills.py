@@ -38,6 +38,7 @@ DIRECTOR_REFERENCES = (
     'references/camera-setups.md',
     'references/generation-and-review.md',
     'references/worked-example.md',
+    'references/spatial-review.md',
 )
 # Project-authored skills ship their own references and have no upstream source archive.
 LOCAL_REFERENCES = {
