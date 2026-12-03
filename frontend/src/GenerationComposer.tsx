@@ -95,11 +95,12 @@ const creativePresets = {
   light: [{ label: "窗边晨光", text: "柔和晨光透过窗户，明亮通透，自然的光影层次" }, { label: "暖色夕阳", text: "暖色夕阳，柔和逆光，发丝边缘有金色轮廓光" }, { label: "月色夜景", text: "清冷月色，蓝色夜景，细腻而安静的氛围" }, { label: "柔光棚拍", text: "均匀柔光，主体清晰，柔和阴影" }],
 };
 function promptMentions(prompt: string, references: ImageReference[]) {
-  const ordered = [...references].sort((a, b) => b.title.length - a.title.length);
+  const safePrompt = typeof prompt === "string" ? prompt : "";
+  const ordered = [...(Array.isArray(references) ? references : [])].sort((a, b) => (b.title || "").length - (a.title || "").length);
   const matches: { start: number; end: number; reference: ImageReference }[] = [];
-  for (let cursor = 0; cursor < prompt.length; cursor++) {
-    if (prompt[cursor] !== "@") continue;
-    const reference = ordered.find(item => item.title && prompt.startsWith(`@${item.title}`, cursor));
+  for (let cursor = 0; cursor < safePrompt.length; cursor++) {
+    if (safePrompt[cursor] !== "@") continue;
+    const reference = ordered.find(item => item.title && safePrompt.startsWith(`@${item.title}`, cursor));
     if (reference) { matches.push({ start: cursor, end: cursor + reference.title.length + 1, reference }); cursor += reference.title.length; }
   }
   return matches;
@@ -123,7 +124,15 @@ export default function GenerationComposer({
   onReveal,
   onAssetsChange,
 }: Props) {
-  const draft = incomingDraft || defaultGenerationDraft(!!versionId);
+  const fallbackDraft = defaultGenerationDraft(!!versionId);
+  const draft: GenerationDraft = {
+    ...fallbackDraft,
+    ...incomingDraft,
+    mode: incomingDraft?.mode || fallbackDraft.mode,
+    prompt: typeof incomingDraft?.prompt === "string" ? incomingDraft.prompt : "",
+    references: Array.isArray(incomingDraft?.references) ? incomingDraft.references : [],
+    parameters: incomingDraft?.parameters && typeof incomingDraft.parameters === "object" ? incomingDraft.parameters : {},
+  };
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
@@ -292,7 +301,7 @@ export default function GenerationComposer({
     ).map(reference => ({ ...reference }));
     const titles = new Set<string>();
     unique.forEach(reference => {
-      const original = draft.references?.find(item => item.version_id === reference.version_id)?.title || reference.title;
+      const original = draft.references?.find(item => item.version_id === reference.version_id)?.title || reference.title || "参考图片";
       let title = original, suffix = 2;
       while (titles.has(title)) title = `${original} · ${suffix++}`;
       reference.title = title;
@@ -330,7 +339,7 @@ export default function GenerationComposer({
   useEffect(() => {
     if (!pickerOpen) return;
     if (pickerScope === "canvas") {
-      setPickerAssets(canvasReferences.filter(reference => reference.title.toLocaleLowerCase().includes(pickerQuery.trim().toLocaleLowerCase())));
+      setPickerAssets(canvasReferences.filter(reference => (reference.title || "").toLocaleLowerCase().includes(pickerQuery.trim().toLocaleLowerCase())));
       setPickerLoading(false);
       setPickerIndex(0);
       return;

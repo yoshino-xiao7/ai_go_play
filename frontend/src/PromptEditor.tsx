@@ -108,13 +108,15 @@ function remapSelection(previous: string, next: string, selection: SelectionOffs
 }
 
 const PromptEditor = forwardRef<PromptEditorHandle, Props>(function PromptEditor(props, forwardedRef) {
+  const safeValue = typeof props.value === "string" ? props.value : "";
+  const safeReferences = Array.isArray(props.references) ? props.references : [];
   const root = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
-  latest.current = props;
+  latest.current = { ...props, value: safeValue, references: safeReferences };
   const composing = useRef(false);
-  const plain = useRef(props.value);
-  const savedSelection = useRef<SelectionOffsets>({ start: props.value.length, end: props.value.length });
-  const history = useRef<HistoryEntry[]>([{ value: props.value, ...savedSelection.current }]);
+  const plain = useRef(safeValue);
+  const savedSelection = useRef<SelectionOffsets>({ start: safeValue.length, end: safeValue.length });
+  const history = useRef<HistoryEntry[]>([{ value: safeValue, ...savedSelection.current }]);
   const historyIndex = useRef(0);
   const hovered = useRef<{ reference: ImageReference; element: HTMLElement } | null>(null);
   const renderingKey = useRef("");
@@ -130,7 +132,7 @@ const PromptEditor = forwardRef<PromptEditorHandle, Props>(function PromptEditor
     if (!element || composing.current) return;
     const unique = new Map<string, ImageReference>();
     latest.current.references.forEach(reference => { if (reference.title && !unique.has(reference.title)) unique.set(reference.title, reference); });
-    const references = [...unique.values()].sort((a, b) => b.title.length - a.title.length);
+    const references = [...unique.values()].sort((a, b) => (b.title || "").length - (a.title || "").length);
     const key = JSON.stringify([value, references.map(reference => [reference.title, reference.version_id])]);
     if (key !== renderingKey.current || readEditor(element).value !== value) {
       clearHover();
@@ -281,14 +283,14 @@ const PromptEditor = forwardRef<PromptEditorHandle, Props>(function PromptEditor
     if (!root.current || composing.current) return;
     const focused = document.activeElement === root.current;
     const selection = selectionOffsets(root.current) || savedSelection.current;
-    const next = plain.current === props.value ? selection : remapSelection(plain.current, props.value, selection);
-    if (plain.current !== props.value) {
-      pushHistory(props.value, next);
-      plain.current = props.value;
+    const next = plain.current === safeValue ? selection : remapSelection(plain.current, safeValue, selection);
+    if (plain.current !== safeValue) {
+      pushHistory(safeValue, next);
+      plain.current = safeValue;
     }
     savedSelection.current = next;
-    render(props.value, focused ? next : undefined);
-  }, [props.value, props.references]);
+    render(safeValue, focused ? next : undefined);
+  }, [safeValue, safeReferences]);
 
   useLayoutEffect(() => {
     const element = root.current;

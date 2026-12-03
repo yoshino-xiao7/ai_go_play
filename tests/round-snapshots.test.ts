@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { draftFromRound } from "../frontend/src/roundSnapshots.ts";
+import { normalizeVideoReferences, promptParts } from "../frontend/src/referenceModel.ts";
 
 const frozenRef = {
   id: "ref-1", version_id: "v-first-frame", node_id: "img-1", title: "首帧", role: "first_frame", media_type: "image",
@@ -92,4 +93,21 @@ test("image edit refill keeps the base image out of the extra references", () =>
   assert.deepEqual(draft.references.map(ref => ref.version_id), ["extra"]);
   assert.deepEqual(draft.reference_order, ["base", "extra"]);
   assert.equal(draft.parameters.negative_prompt, "");
+});
+
+test("promptParts and normalizeVideoReferences tolerate missing title or prompt fields", () => {
+  const brokenRefs = [
+    { id: "r1", version_id: "v1", source: "connection" },
+    { id: "r2", version_id: "v2", title: "人物", source: "mention" },
+  ] as never;
+  const parts = promptParts("看 @人物 走路", brokenRefs);
+  assert.deepEqual(parts, [
+    { type: "text", text: "看 " },
+    { type: "reference", reference_id: "r2" },
+    { type: "text", text: " 走路" },
+  ]);
+  assert.deepEqual(promptParts(undefined as never, brokenRefs), []);
+  const normalized = normalizeVideoReferences(undefined as never, brokenRefs);
+  assert.equal(normalized.prompt, "");
+  assert.equal(normalized.references.length, 2);
 });

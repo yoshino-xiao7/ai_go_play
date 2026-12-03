@@ -31,7 +31,14 @@ function AudioComparison({references,jobs,onClose}:{references:ImageReference[];
 }
 
 export default function AudioComposer(props:Props){
-  const draft={...defaultSpeechDraft(),...props.draft};const latest=useRef(draft);latest.current=draft;
+  const baseDraft=defaultSpeechDraft();
+  const draft:GenerationDraft={
+    ...baseDraft,
+    ...props.draft,
+    prompt:typeof props.draft?.prompt==='string'?props.draft.prompt:'',
+    references:Array.isArray(props.draft?.references)?props.draft.references.map(ref=>({...ref,title:typeof ref?.title==='string'?ref.title:''})):[],
+    parameters:{...baseDraft.parameters,...(props.draft?.parameters&&typeof props.draft.parameters==='object'?props.draft.parameters:{})},
+  };const latest=useRef(draft);latest.current=draft;
   const [profile,setProfile]=useState<AudioProfile>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[picker,setPicker]=useState(false),[managing,setManaging]=useState(false),[advanced,setAdvanced]=useState(false);
   const [pickerRole,setPickerRole]=useState<VoiceRole>('voice'),[mode,setMode]=useState<EmotionMode>(draft.speech_options?.use_emo_text?'text':draft.references.some((r,index)=>roleOf(r,index)==='emotion')?'audio':'preset');
   const [compare,setCompare]=useState(false),[candidates,setCandidates]=useState<GenerationJob[]>([]);
@@ -73,7 +80,7 @@ export default function AudioComposer(props:Props){
   async function submit(){if(props.locked||busy||active||(!latest.current.pending_submission&&!valid))return;setBusy(true);setError('');try{let request=latest.current.pending_submission;if(!request){const d=latest.current,references=ordered(d.references);request={kind:'audio',project_id:props.projectId,source_node_id:props.nodeId,subject_node_id:d.subject_node_id||references.find(r=>r.role==='voice')?.node_id,workflow_id:'builtin-indextts25-local',prompt:d.prompt,prompt_parts:promptParts(d.prompt,references),references:references.map(r=>({...r,id:referenceId(r)})),speech_options:{...speechDefaults,...d.speech_options},parameters:d.parameters,result_policy:'review',placement:{x:0,y:0},request_id:crypto.randomUUID()};change({pending_submission:request,pending_request_id:request.request_id});}await props.onBeforeSubmit();const result=await api<GenerationJob>('/api/generations',{method:'POST',body:JSON.stringify(request)});change({last_job_id:result.id,pending_submission:undefined,pending_request_id:undefined});await props.onBeforeSubmit();}catch(e){setError(errorText(e));if(e instanceof ApiError)change({pending_submission:undefined,pending_request_id:undefined});}finally{setBusy(false);}}
   async function cancel(interrupt=false){if(!job)return;setBusy(true);try{await api(`/api/generations/${job.id}/cancel`,{method:'POST',body:JSON.stringify({interrupt_running:interrupt})});}catch(e){if(e instanceof ApiError&&(e.detail as {code?:string})?.code==='generation_interrupt_confirmation'&&window.confirm(job.status==='unknown'?'原配音可能仍在生成。结束本地跟踪不会撤回原任务；核对后结束跟踪？':'确认中断当前配音任务？'))await cancel(true);else setError(errorText(e));}finally{setBusy(false);}}
   function openPicker(role:VoiceRole){setPickerRole(role);setPicker(true);setSearch('');setPage(0);}
-  const choices=(tab==='canvas'?props.canvasReferences:library).filter(r=>r.media_type==='audio'&&r.title.toLowerCase().includes(search.toLowerCase()));
+  const choices=(tab==='canvas'?props.canvasReferences:library).filter(r=>r.media_type==='audio'&&(r.title||'').toLowerCase().includes(search.toLowerCase()));
   return <section className="video-composer nodrag nopan nowheel" aria-label="人物配音" onPointerDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
     <header className="video-composer-tools"><span className="video-composer-label">人物配音 · {options.quality==='studio'?'录音室':'标准'}</span><div><button title="配音参数" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}><Settings2 size={16}/></button></div></header>
     <div className="video-reference-strip speech-reference-strip">{refs.map((ref,index)=><div key={referenceId(ref)}><ReferenceTile reference={ref} index={index} badge={ref.role==='voice'?'角色音色':'情绪参考'} disabled={blocked} onHover={hoverReference} onOpen={openReference} onRemove={()=>remove(ref)}/><small className="speech-reference-label">{ref.title}</small></div>)}<button className="video-add-reference" disabled={blocked} title="选择人物音色" onClick={()=>openPicker('voice')}><Plus/><small>{voice?'更换角色音色':'角色音色'}</small></button>{mode==='audio'&&<button className="video-add-reference" disabled={blocked} title="选择情绪参考" onClick={()=>openPicker('emotion')}><Plus/><small>{emotion?'更换情绪参考':'情绪参考'}</small></button>}</div>

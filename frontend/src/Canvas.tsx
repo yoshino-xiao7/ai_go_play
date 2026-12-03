@@ -117,7 +117,7 @@ import {
 } from "lucide-react";
 import { api, uploadAsset, mediaUrl } from "./api";
 import type { Asset, AssetVersion, Project } from "./types";
-import { Confirm, Loading } from "./ui";
+import { Confirm, ErrorBoundary, Loading } from "./ui";
 import CanvasContextMenu from "./CanvasContextMenu";
 import type { CanvasMenuItem } from "./CanvasContextMenu";
 import { parseClipboardText, readCanvasClipboard } from "./clipboardHelpers";
@@ -4511,6 +4511,7 @@ function CanvasEditor({
                   }}>收起<ChevronUp size={14} /></button>
               </header>
               <div className="card-control-body">
+                <ErrorBoundary compact resetKey={composerNode.id} title="卡片编辑面板读取异常">
                 {selectedVideo && selectedVideoWorkflow !== "builtin-latentsync15-local" && (
                   <div className="canvas-av-composer">
                     {selectedEnhanceWorkflow && selectedVideo.data.generation ? (
@@ -4586,6 +4587,7 @@ function CanvasEditor({
                     onAssetsChange={onAssetsChange}
                   />
                 )}
+                </ErrorBoundary>
               </div>
             </CanvasCardControls>
           )}

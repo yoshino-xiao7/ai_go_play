@@ -32,7 +32,14 @@ const durationFrames = (duration: number) => Math.ceil((duration * h3Fps - 5) / 
 
 export default function VideoComposer(props:Props){
   const {hoverReference,openReference,renderReferencePreview}=useReferencePreview();
-  const draft={...defaultVideoDraft(),...props.draft,parameters:{...defaultVideoDraft().parameters,...props.draft?.parameters}};
+  const baseDraft=defaultVideoDraft();
+  const draft:GenerationDraft={
+    ...baseDraft,
+    ...props.draft,
+    prompt:typeof props.draft?.prompt==="string"?props.draft.prompt:"",
+    references:Array.isArray(props.draft?.references)?props.draft.references.map(ref=>({...ref,title:typeof ref?.title==="string"?ref.title:""})):[],
+    parameters:{...baseDraft.parameters,...(props.draft?.parameters&&typeof props.draft.parameters==="object"?props.draft.parameters:{})},
+  };
   const latest=useRef(draft);latest.current=draft;
   const knownReferences=useRef(new Map<string,ImageReference>());
   draft.references.forEach(ref=>knownReferences.current.set(referenceId(ref),ref));
@@ -98,7 +105,7 @@ export default function VideoComposer(props:Props){
     const existing=current.references.find(ref=>ref.version_id===input.version_id);
     if(!existing&&current.references.length>=12){setError("最多引用 12 个素材。");return;}
     if(!existing&&current.video_mode==="frames"&&((input.media_type||"image")!=="image"||current.references.length>=2)){setError("首尾帧分别最多一张图片，其他素材请使用全参考模式。");return;}
-    const base=input.title.replace(/@/g,"")||"参考素材";let title=base,index=2;
+    const base=(input.title||"").replace(/@/g,"")||"参考素材";let title=base,index=2;
     while(current.references.some(ref=>ref.title===title))title=base+" · "+index++;
     const ref:ImageReference=existing||{...input,id:crypto.randomUUID(),title,source:"mention",edge_id:undefined,role:current.video_mode==="frames"?(current.references.some(r=>r.role==="first_frame")?"last_frame":"first_frame"):"reference",use_description:true};
     title=ref.title;
