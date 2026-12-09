@@ -83,12 +83,14 @@ def test_fresh_distribution_checks_with_stdlib_only_and_network_forbidden(distri
     report = json.loads(result.stdout)
     assert report["offline_source_check"] == "passed"
     assert {skill["name"] for skill in report["skills"]} == {
-        "ai-go-play-canvas", "ai-go-play-director", "ai-go-play-seedance-anime", "seedream-5-5-anime-director", *SOURCE_NAMES,
+        "ai-go-play-canvas", "ai-go-play-director", "ai-go-play-seedance-anime", "seedream-5-5-anime-director",
+        "director-assistant", *SOURCE_NAMES,
     }
     local = {skill["name"]: skill for skill in report["skills"] if "local_references" in skill}
     assert local["ai-go-play-director"]["local_references"] == 9
     assert local["ai-go-play-seedance-anime"]["local_references"] == 7
     assert local["seedream-5-5-anime-director"]["local_references"] == 7
+    assert local["director-assistant"]["local_references"] == 19
     sources = {skill["name"]: skill for skill in report["skills"] if "source_files" in skill}
     assert len(sources) == 3
     assert all(skill["source_files"] > 0 for skill in sources.values())
@@ -137,7 +139,7 @@ def test_unexpected_extra_entrypoint_is_rejected(distribution):
     entry = extra / "SKILL.md"
     entry.write_text("---\nname: old-merged-skill\n---\n", encoding="utf-8")
     try:
-        with pytest.raises(ValueError, match="Expected exactly seven project skill entrypoints"):
+        with pytest.raises(ValueError, match="Expected exactly eight project skill entrypoints"):
             distribution[1]["check"](distribution[0])
     finally:
         entry.unlink()

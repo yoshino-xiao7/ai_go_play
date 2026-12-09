@@ -1,6 +1,6 @@
 # 使用 ai-go-play 创作技能集
 
-技能是给 Agent 读取和执行的制作方法。完整工程在 `.agents/skills/` 提供七个独立入口。三个上游来源包分别封存原文和参考素材，四个项目技能直接附带参考文档。
+技能是给 Agent 读取和执行的制作方法。完整工程在 `.agents/skills/` 提供八个独立入口。三个上游来源包分别封存原文和参考素材，五个项目技能直接附带参考文档。
 
 ## 在项目中调用
 
@@ -15,6 +15,7 @@
 | `ai-go-play-director` | `$ai-go-play-director 先核对这场戏的人物动机与因果，再设计可拍的分镜、表演和机位。` |
 | `ai-go-play-seedance-anime` | `$ai-go-play-seedance-anime 为这一镜写日式二维动画提示词，离线校验并写入即梦动画提示词卡。` |
 | `seedream-5-5-anime-director` | `$seedream-5-5-anime-director 整理这场戏的两张首帧参考，把提示词与参考图用途写入生图导演卡。` |
+| `director-assistant` | `$director-assistant 按 3DCG / 游戏实机三渲二 / 真人电影档设计这场戏的分镜、表演与特效，并输出 H3 提示词。` |
 
 麦麦糖糖入口内保留动画制作和首帧两份原版技能，由任务选择；它们属于同一来源包，不增加项目入口数量。
 
@@ -32,7 +33,7 @@
 .\.venv\Scripts\python.exe scripts/check_agent_skills.py
 ```
 
-检查会核对七个入口、四个项目技能的参考文档、三个来源包及逐文件哈希，在隔离临时目录解封，并读取原版入口及封存文件。缺文件或校验失败会返回非零退出码。该检查验证打包与读取能力，模型出图质量和 Agent 的实际创作表现需另行审查。
+检查会核对八个入口、五个项目技能的参考文档、三个来源包及逐文件哈希，在隔离临时目录解封，并读取原版入口及封存文件。缺文件或校验失败会返回非零退出码。该检查验证打包与读取能力，模型出图质量和 Agent 的实际创作表现需另行审查。
 
 手动打开原版时也从项目根目录运行，例如：
 
@@ -46,10 +47,10 @@
 
 ## 在其他工作目录使用
 
-按所用 Agent 的安装方式安装七个完整技能目录。Codex 用户可让安装技能处理当前工程，例如：
+按所用 Agent 的安装方式安装八个完整技能目录。Codex 用户可让安装技能处理当前工程，例如：
 
 ```text
-用 $skill-installer 将当前工程 .agents/skills/ 下七个技能完整安装为用户技能，保留所有 sources、scripts、references 和许可说明。
+用 $skill-installer 将当前工程 .agents/skills/ 下八个技能完整安装为用户技能，保留所有 sources、scripts、references 和许可说明。
 ```
 
 不要只复制入口 `SKILL.md`。三个来源包的 `sources/upstream.zip`、`sources/manifest.json`、`scripts/source.py` 和 `NOTICE.md` 都属于安装内容。独立安装仍使用自己的 Python 3.12+，不能依赖原作者机器的目录或当前会话的辅助脚本。

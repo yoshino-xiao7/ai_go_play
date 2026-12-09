@@ -21,6 +21,7 @@ SKILLS = (
     'ai-go-play-director',
     'ai-go-play-seedance-anime',
     'seedream-5-5-anime-director',
+    'director-assistant',
 )
 ORIGINAL_ENTRIES = {
     'ai-go-play-h3-official': ('skills/h3-prompt-writing/SKILL.md',),
@@ -64,12 +65,34 @@ SEEDREAM_ANIME_REFERENCES = (
     'references/seedance-handoff.md',
     'references/visual-qc-and-iteration.md',
 )
+DIRECTOR_ASSISTANT_REFERENCES = (
+    'references/acting-library.md',
+    'references/acting-performance.md',
+    'references/aesthetic-benchmark.md',
+    'references/aesthetic-examples.md',
+    'references/art-direction.md',
+    'references/camera-controls.md',
+    'references/cg-look.md',
+    'references/continuity-ledger.md',
+    'references/film-grammar.md',
+    'references/h3-delivery.md',
+    'references/look-vocabulary.md',
+    'references/quality-gate.md',
+    'references/rhythm-camera.md',
+    'references/scene-playbooks.md',
+    'references/scene-research.md',
+    'references/sources.md',
+    'references/vfx-design.md',
+    'references/vfx-families.md',
+    'references/vfx-sources.md',
+)
 # Project-authored skills ship their own references and have no upstream source archive.
 LOCAL_REFERENCES = {
     'ai-go-play-canvas': CANVAS_REFERENCES,
     'ai-go-play-director': DIRECTOR_REFERENCES,
     'ai-go-play-seedance-anime': SEEDANCE_ANIME_REFERENCES,
     'seedream-5-5-anime-director': SEEDREAM_ANIME_REFERENCES,
+    'director-assistant': DIRECTOR_ASSISTANT_REFERENCES,
 }
 
 
@@ -166,7 +189,7 @@ def check(root=ROOT, tracked=None):
     if discovered != expected:
         missing = sorted(expected - discovered)
         extra = sorted(discovered - expected)
-        raise ValueError(f'Expected exactly seven project skill entrypoints; missing={missing}, extra={extra}')
+        raise ValueError(f'Expected exactly eight project skill entrypoints; missing={missing}, extra={extra}')
     tracked = {str(name).replace('\\', '/') for name in tracked} if tracked is not None else None
     summaries = []
     for name in SKILLS:
