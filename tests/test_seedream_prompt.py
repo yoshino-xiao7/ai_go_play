@@ -264,6 +264,17 @@ def test_canvas_seedream_to_seedance_linkage_and_asset_protection(tmp_path):
         assert put.status_code == 200
         assert len(put.json()["nodes"]) == 3
 
+        archive = client.get(f"/api/projects/{project['id']}/export")
+        archive.raise_for_status()
+        imported = client.post("/api/projects/import", files={"file": ("shots.manju", archive.content)})
+        imported.raise_for_status()
+        restored = client.get(f"/api/projects/{imported.json()['id']}/canvas").json()
+        cards = {node["id"]: node["data"] for node in restored["nodes"]}
+        new_base = cards["img-base"]["asset_version_id"]
+        first_frame = cards["sr-18b"]["seedream_package"]
+        assert first_frame["references"][0]["version_id"] == new_base != base_ver
+        assert cards["sd-18b"]["seedance_package"]["references"][0]["version_id"] == first_frame["result_version_id"] != out_ver
+
         # Referenced image pinned by seedream_prompt must be protected from deletion
         del_resp = client.delete(f"/api/projects/{project['id']}/assets/{base_asset['id']}")
         assert del_resp.status_code == 409

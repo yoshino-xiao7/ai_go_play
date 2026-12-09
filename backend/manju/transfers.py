@@ -91,7 +91,9 @@ def _canvas_version_ids(canvas: dict) -> set[str]:
         if not isinstance(node, dict) or not isinstance(node.get("data", {}), dict):
             raise ValueError("invalid canvas node data")
         data = node.get("data", {})
-        if node.get("type") == "subject" or "subject" in data or "shot" in data or "production_settings" in data or "composite" in data or "timeline" in data:
+        if node.get("type") == "subject" or any(key in data for key in (
+            "subject", "shot", "production_settings", "composite", "timeline", "seedream_package", "seedance_package"
+        )):
             try:
                 identifiers.update(Store.node_version_ids(node))
             except DomainError as error:
@@ -448,6 +450,14 @@ def _commit_import_records(store, manifest: dict, staging: Path, installed: list
         for key in ("asset_version_id", "previous_image_version_id"):
             if data.get(key):
                 data[key] = version_map[data[key]]
+        for key in ("seedream_package", "seedance_package"):
+            package = data.get(key)
+            if isinstance(package, dict):
+                for reference in package.get("references", []):
+                    if reference.get("version_id"):
+                        reference["version_id"] = version_map[reference["version_id"]]
+                if package.get("result_version_id"):
+                    package["result_version_id"] = version_map[package["result_version_id"]]
         composite = data.get("composite")
         if isinstance(composite, dict):
             composite["input_versions"] = [version_map[value] for value in composite.get("input_versions", [])]
