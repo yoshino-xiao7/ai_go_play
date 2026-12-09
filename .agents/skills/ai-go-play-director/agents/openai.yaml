@@ -1,4 +1,4 @@
 interface:
-  display_name: "ai-go-play · 导演调度"
-  short_description: "先建房间坐标与调度图，再设计轴线、固定机位和纵深，对生成结果做空间验收"
-  default_prompt: "用 $ai-go-play-director 为这一场戏画调度图、定轴线和机位表，把镜头分配到机位，先不生成。"
+  display_name: "ai-go-play · 动画导演与审片"
+  short_description: "核对剧本因果与人物动机，设计可拍的表演、分镜和资产，并按画面审片返修"
+  default_prompt: "用 $ai-go-play-director 先核对这场戏的人物动机与因果，再设计可拍的分镜、表演和机位。"

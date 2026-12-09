@@ -6,14 +6,16 @@
 
 | 字段组 | 唯一写入者 | 下游权限 | 必填核心字段 |
 |---|---|---|---|
-| `narrative` | 拆镜层（`ai-go-play-maimai` / 剧本） | 后续只读 | `shot_id`, `mode` (`single_shot` / `multi_beat`), `duration_sec`, `dramatic_turn`, `beats[]`, `dialogue[]` |
+| `narrative` | 导演分镜层（`ai-go-play-director` / 用户已定分镜） | 后续只读 | `shot_id`, `mode` (`single_shot` / `multi_beat`), `duration_sec`, `dramatic_turn`, `beats[]`, `dialogue[]` |
 | `spatial_lock` | `ai-go-play-director` | 后续只读 | `camera_id`, `generation_method`（首帧 / 首尾帧 / 参考 / 多镜头，及理由）, `plate_facts`（每张场景参考的图面事实）, `room_coords`, `screen_left_right`, `background_wall`, `forbidden_background`, `light_type`, `one_sided_features`（每个人物的单侧特征：可见在哪一侧 / 不可见）, `eyeline_axis`, `depth_layers`, `camera_move` |
 | `acting_spec` | `anime-2d-grammar` 表演层 | 后续只读 | `pre_state`, `action_chain`（起势→触发→峰值→回落）, `active_listener`, `anime_cues`, `sakuga_cadence`, `dialogue_timing` |
 | `asset_locks` | `continuity-and-refs` 连续性层 | 后续只读 | 有序参考表 `references[]`（`slot`, `version_id`, `role`, `preserve[]`, `do_not_inherit[]`, `effective_range`）、`prev_observed_end_state`、`expected_end_state` |
 | `target_profile` | 路由层 + 用户确认 | 编译器读取 | `target_model`, `gen_mode` (`i2v`/`flf2v`/`r2v`/`extend`，须与 `spatial_lock.generation_method` 一致), `resolution`, `aspect_ratio`, `allow_bgm`, `allow_subtitles` |
+| `compiled_output` | **唯一 Model Adapter** | 离线 Linter 校验 → 画布 | `prompt_zh`, `char_count`, `lint_summary`, `acceptance_criteria[]` |
 
 `spatial_lock` 里的 `plate_facts` 和 `one_sided_features` 是编译时最容易被忽略、却最常导致返工的两项：前者防止文字和参考图冲突（多出一扇门），后者防止单侧饰物镜像。编译器只能照抄这两项，不能自行改写。
-| `compiled_output` | **唯一 Model Adapter** | 离线 Linter 校验 → 画布 | `prompt_zh`, `char_count`, `lint_summary`, `acceptance_criteria[]` |
+
+`duration_sec` 和 `beats[]` 的时间基准是生成片段。成片时长和预计裁切入出点另记在原生分镜或场次备注。把导演分镜对表演和道具接触的验收点写入 `acceptance_criteria`。
 
 ### Shot IR 示例片段
 

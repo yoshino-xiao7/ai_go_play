@@ -44,6 +44,7 @@ DIRECTOR_REFERENCES = (
     'references/generation-mechanics.md',
     'references/engine-profiles.md',
     'references/expression.md',
+    'references/scene-review.md',
 )
 SEEDANCE_ANIME_REFERENCES = (
     'references/shot-ir-schema.md',

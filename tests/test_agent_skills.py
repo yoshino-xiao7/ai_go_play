@@ -86,7 +86,7 @@ def test_fresh_distribution_checks_with_stdlib_only_and_network_forbidden(distri
         "ai-go-play-canvas", "ai-go-play-director", "ai-go-play-seedance-anime", "seedream-5-5-anime-director", *SOURCE_NAMES,
     }
     local = {skill["name"]: skill for skill in report["skills"] if "local_references" in skill}
-    assert local["ai-go-play-director"]["local_references"] == 8
+    assert local["ai-go-play-director"]["local_references"] == 9
     assert local["ai-go-play-seedance-anime"]["local_references"] == 7
     assert local["seedream-5-5-anime-director"]["local_references"] == 7
     sources = {skill["name"]: skill for skill in report["skills"] if "source_files" in skill}
@@ -118,13 +118,15 @@ def test_corrupt_source_archive_is_rejected_before_materialization(distribution)
         archive.write_bytes(original)
 
 
-def test_missing_director_reference_is_rejected(distribution):
-    reference = package_at(distribution, "ai-go-play-director") / "references/space-and-axis.md"
+@pytest.mark.parametrize("name", ["space-and-axis.md", "scene-review.md"])
+def test_missing_director_reference_is_rejected(distribution, name):
+    reference = package_at(distribution, "ai-go-play-director") / "references" / name
     hidden = reference.with_suffix(".unavailable")
     reference.rename(hidden)
     try:
-        with pytest.raises(ValueError, match="missing required file references/space-and-axis.md"):
+        with pytest.raises(ValueError, match="missing required file references/") as error:
             distribution[1]["check"](distribution[0])
+        assert str(error.value).endswith(f"references/{name}")
     finally:
         hidden.rename(reference)
 

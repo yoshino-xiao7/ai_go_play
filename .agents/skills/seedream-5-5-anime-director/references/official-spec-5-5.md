@@ -33,4 +33,4 @@
     - 文生图：`node create image --project-id '<画布ID>' --mode t2i --model seedream_5.5 --ratio 16:9 --resolution 2K --count 1 --prompt '<提示词>' --run --non-interactive --format json`
     - 参考图/局部编辑：`node create image --project-id '<画布ID>' --mode i2i --model seedream_5.5 --ratio 16:9 --resolution 2K --background opaque ...`
   - 生成完成后通过 `operation wait` + `resource download` 下载原件，并通过 `ai-go-play-canvas` 导入本地画布并绑定至 `seedream_prompt.result_version_id`。
-  - **绝对禁止**：严禁调用 `dreamina-canvas` 的任何视频命令（`node create video` / Seedance 等）、音频或 3D 模型；严禁引入未经审计的第三方生图脚本。
+  - 生图步骤只运行 Seedream 5.5 图片任务。画布同步可按全局规则使用不带 `--run` 的 `node create video` / `node edit video` 保存原生视频草稿和连线，视频由用户提交。严禁引入未经审计的第三方生图脚本。
