@@ -104,7 +104,7 @@ def test_concurrent_checks_coalesce_and_expire():
 
 def test_failure_cache_expires_and_can_recover():
     now, responses = [0], [httpx.Response(404), httpx.Response(200, json=release())]
-    service = UpdateChecker(transport=httpx.MockTransport(lambda _: responses.pop(0)), clock=lambda: now[0])
+    service = UpdateChecker(version='0.1.0', transport=httpx.MockTransport(lambda _: responses.pop(0)), clock=lambda: now[0])
     assert service.check()['reason'] == 'not_found'
     assert service.check()['cached'] is True
     now[0] = 61
