@@ -43,6 +43,78 @@ def test_reuses_verified_system_pair_without_download(tmp_path, monkeypatch, med
     assert not (runtime / 'downloads').exists()
 
 
+def test_cold_launch_reuses_only_a_current_working_environment(tmp_path, monkeypatch, media_setup):
+    core, installer, runtime, _, _ = media_setup
+    for name in ('frontend/dist/index.html', 'frontend/app.ts', '.venv/Scripts/pythonw.exe',
+                 'requirements.lock', 'pyproject.toml'):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    monkeypatch.setattr(core, 'dependencies_ready', lambda python: True)
+    monkeypatch.setattr(core, 'usable_media_binary', lambda path, name, env: path.is_file())
+    for variable in ('MANJU_FFMPEG', 'MANJU_FFPROBE'):
+        monkeypatch.delenv(variable, raising=False)
+    media = {name: str(tmp_path / name) for name in ('ffmpeg', 'ffprobe')}
+    for file in media.values():
+        Path(file).touch()
+    installer.write_json(runtime.parent / 'local-ai-paths.json', media)
+    assert not core.environment_ready(tmp_path)
+    installer.write_json(runtime / 'core-stamp.json', core.source_fingerprints(tmp_path))
+    assert core.environment_ready(tmp_path)
+    for name in ('frontend/app.ts', 'requirements.lock'):
+        path = tmp_path / name
+        path.write_bytes(b'changed')
+        assert not core.environment_ready(tmp_path)
+        path.write_bytes(b'')
+    Path(media['ffprobe']).unlink()
+    assert not core.environment_ready(tmp_path)
+
+
+def test_frontend_deps_fingerprint_skips_npm_ci_on_source_only_edits(tmp_path, media_setup):
+    core, _, _, _, _ = media_setup
+    for name, content in (
+        ('frontend/package.json', '{"name":"app"}'),
+        ('frontend/package-lock.json', '{"lockfileVersion":3}'),
+        ('frontend/src/App.tsx', 'export default 1;'),
+        ('frontend/node_modules/.package-lock.json', '{"lockfileVersion":3}'),
+        ('requirements.lock', ''),
+        ('pyproject.toml', ''),
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding='utf-8')
+    first = core.source_fingerprints(tmp_path)
+    assert core.frontend_dependencies_ready(tmp_path, first, first)
+
+    # Editing source code changes frontend fingerprint, NOT frontend_deps.
+    (tmp_path / 'frontend/src/App.tsx').write_text('export default 2;', encoding='utf-8')
+    after_src_edit = core.source_fingerprints(tmp_path)
+    assert after_src_edit['frontend'] != first['frontend']
+    assert after_src_edit['frontend_deps'] == first['frontend_deps']
+    assert core.frontend_dependencies_ready(tmp_path, first, after_src_edit)
+
+    # Editing package-lock.json invalidates frontend_deps and requires npm ci.
+    (tmp_path / 'frontend/package-lock.json').write_text('{"lockfileVersion":3,"updated":true}', encoding='utf-8')
+    after_lock_edit = core.source_fingerprints(tmp_path)
+    assert not core.frontend_dependencies_ready(tmp_path, first, after_lock_edit)
+
+
+def test_reusable_node_skips_download_when_verified(tmp_path, monkeypatch, media_setup):
+    core, installer, runtime, _, _ = media_setup
+    spec = {'version': '22.23.5', 'sha256': 'abc123'}
+    node_dir = runtime / 'tools/node-22.23.5'
+    node_dir.mkdir(parents=True)
+    (node_dir / 'node.exe').touch()
+    installer.write_json(node_dir / '.manju-source.json', {'archive_sha256': 'abc123', 'files': {}})
+
+    class Ok:
+        returncode = 0
+
+    monkeypatch.setattr(core.subprocess, 'run', lambda *a, **kw: Ok())
+    assert core.reusable_node(runtime, spec, {}) == node_dir
+    assert core.reusable_node(runtime, {'version': '22.23.5', 'sha256': 'different'}, {}) is None
+
+
 def test_runtime_reuses_bootstrap_pair_with_no_path_entry(tmp_path, monkeypatch, media_setup):
     _, installer, _, _, _ = media_setup
     media = tmp_path / 'media'

@@ -12,8 +12,10 @@ def shutdown_status(request: Request):
     state = request.app.state
     counts = {}
     with state.store.lock:
+        generations, awaiting_openai_confirmation = state.generations.shutdown_counts()
+        if generations:
+            counts['生成任务'] = generations
         for table, statuses, label in (
-            ('generation_jobs', ('pending', 'submitting', 'queued', 'running', 'collecting', 'unknown'), '生成任务'),
             ('production_renders', ('pending', 'running'), '视频合成'),
             ('canvas_runs', ('pending', 'running', 'cancelling'), '画布编排'),
             ('tasks', ('pending', 'running'), '素材处理'),
@@ -32,6 +34,7 @@ def shutdown_status(request: Request):
         'supported': callable(getattr(state, 'request_shutdown', None)),
         'shutting_down': state.shutting_down,
         'busy': counts,
+        'awaiting_openai_confirmation': awaiting_openai_confirmation,
         'comfy': state.comfy.status(),
     }
 

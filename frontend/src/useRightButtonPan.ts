@@ -8,9 +8,10 @@ export function useRightButtonPan(
   getViewport: () => Viewport,
   setViewport: (viewport: Viewport) => unknown,
   onStart: () => void,
+  onEnd: () => void,
 ) {
-  const actions = useRef({ getViewport, setViewport, onStart });
-  actions.current = { getViewport, setViewport, onStart };
+  const actions = useRef({ getViewport, setViewport, onStart, onEnd });
+  actions.current = { getViewport, setViewport, onStart, onEnd };
   useEffect(() => {
     const element = stage.current;
     if (!element) return;
@@ -24,6 +25,7 @@ export function useRightButtonPan(
       if (next) { actions.current.setViewport(next); next = null; }
     };
     const down = (event: PointerEvent) => {
+      if (gesture) return;
       moved = false;
       if (event.button !== 2 || !(event.target instanceof Element) ||
           !event.target.closest(".react-flow") ||
@@ -43,7 +45,13 @@ export function useRightButtonPan(
       next = { ...gesture.viewport, x: gesture.viewport.x + dx, y: gesture.viewport.y + dy };
       if (!frame) frame = requestAnimationFrame(flush);
     };
-    const end = () => { flush(); gesture = null; element.classList.remove("right-button-panning"); };
+    const end = () => {
+      if (!gesture) return;
+      flush();
+      gesture = null;
+      element.classList.remove("right-button-panning");
+      if (moved) actions.current.onEnd();
+    };
     const up = (event: PointerEvent) => { if (gesture?.id === event.pointerId) end(); };
     const context = (event: MouseEvent) => {
       if (!moved) return;

@@ -11,33 +11,37 @@ export function referencesAfterPromptEdit(previous: string, next: string, refere
 }
 
 export function normalizeVideoReferences(prompt: string, references: ImageReference[]) {
+  const safePrompt = typeof prompt === "string" ? prompt : "";
+  const safeReferences = Array.isArray(references) ? references : [];
   const canonical = new Map<string, ImageReference>();
   const key = (ref: ImageReference) => JSON.stringify([ref.version_id,ref.role||"reference",ref.fit||"contain",ref.purpose||"general",!!ref.use_audio,ref.crop?.x||0,ref.crop?.y||0,ref.crop?.width??1,ref.crop?.height??1,ref.clip_start||0,ref.clip_end??null]);
-  for (const ref of references) {
+  for (const ref of safeReferences) {
     const existing = canonical.get(key(ref));
     if (!existing || (ref.source === "connection" && existing.source !== "connection")) canonical.set(key(ref), ref);
   }
-  const aliases = new Map(references.map(ref => [referenceId(ref), canonical.get(key(ref))!]));
-  const clean = references.filter(ref => canonical.get(key(ref)) === ref || (ref.source === "connection" && canonical.get(key(ref))?.edge_id !== ref.edge_id));
-  if (clean.length === references.length) return {prompt, references};
+  const aliases = new Map(safeReferences.map(ref => [referenceId(ref), canonical.get(key(ref))!]));
+  const clean = safeReferences.filter(ref => canonical.get(key(ref)) === ref || (ref.source === "connection" && canonical.get(key(ref))?.edge_id !== ref.edge_id));
+  if (clean.length === safeReferences.length) return {prompt: safePrompt, references: safeReferences};
   // Parse frozen aliases longest-first, so e.g. “人物 · 2” never becomes “人物 · 2 · 2”.
-  return {references: clean, prompt: promptParts(prompt, references).map(part => part.type === "text" ? part.text : `@${aliases.get(part.reference_id)!.title}`).join("")};
+  return {references: clean, prompt: promptParts(safePrompt, safeReferences).map(part => part.type === "text" ? part.text : `@${aliases.get(part.reference_id)?.title || ""}`).join("")};
 }
 
 // Names are frozen aliases of a reference, never looked up against mutable node names.
 export function promptParts(text: string, references: ImageReference[]): PromptPart[] {
-  const names = [...references].sort((a,b) => b.title.length-a.title.length);
+  const safeText = typeof text === "string" ? text : "";
+  const safeReferences = Array.isArray(references) ? references : [];
+  const names = [...safeReferences].sort((a,b) => (b.title || "").length-(a.title || "").length);
   const parts: PromptPart[] = [];
   let start = 0;
-  for (let index=0; index<text.length; index++) {
-    if (text[index] !== "@") continue;
-    const match = names.find(ref => ref.title && text.startsWith(`@${ref.title}`, index));
+  for (let index=0; index<safeText.length; index++) {
+    if (safeText[index] !== "@") continue;
+    const match = names.find(ref => ref.title && safeText.startsWith(`@${ref.title}`, index));
     if (!match) continue;
-    if (index>start) parts.push({ type:"text", text:text.slice(start,index) });
+    if (index>start) parts.push({ type:"text", text:safeText.slice(start,index) });
     parts.push({ type:"reference", reference_id:referenceId(match) });
     index += match.title.length;
     start=index+1;
   }
-  if (start<text.length) parts.push({ type:"text", text:text.slice(start) });
+  if (start<safeText.length) parts.push({ type:"text", text:safeText.slice(start) });
   return parts;
 }

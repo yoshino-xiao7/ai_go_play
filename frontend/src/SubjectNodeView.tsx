@@ -6,7 +6,6 @@ import type { CanvasMenuItem } from "./CanvasContextMenu";
 import { SubjectEditorDialog } from "./Subjects";
 import SubjectMediaPicker, { useSubjectMediaUrl } from "./SubjectMediaPicker";
 import type { SubjectMediaCandidate, SubjectSnapshot } from "./subjectTypes";
-import "./subject-node.css";
 import SubjectInlineText from "./SubjectInlineText";
 import VoiceDesignDialog from "./VoiceDesignDialog";
 
@@ -131,7 +130,9 @@ export default function SubjectNodeView({ subject, subjectId, selected, displayW
     <div className="subject-node-meta"><span>{kindNames[subject.kind]}</span><button className="nodrag nopan" title="管理主体参考图" disabled={locked} onPointerDown={event => event.stopPropagation()} onClick={() => edit("images")}>{subject.image_version_ids.length} 张参考图<Pencil size={10} /></button></div>
     {error && <div className="subject-node-error" role="alert">{error}<button className="nodrag" title="关闭主体提示" onClick={() => setError("")}><X size={12} /></button></div>}
     {menu && <CanvasContextMenu position={menu} items={menuItems} onClose={() => setMenu(null)} />}
-    {picker && <SubjectMediaPicker kind={picker.kind} source={picker.source} projectId={projectId} canvasMedia={picker.candidates} onChoose={add} onClose={() => setPicker(null)} />}
+    {picker && <SubjectMediaPicker kind={picker.kind} source={picker.source} projectId={projectId} canvasMedia={picker.candidates}
+      boundVersionIds={picker.kind === "image" ? subject.image_version_ids : subject.voice_version_id ? [subject.voice_version_id] : []}
+      onChoose={add} onClose={() => setPicker(null)} />}
     {editor && <SubjectEditorDialog docked initial={subject} initialSection={editor} projectId={projectId} canvasMedia={editorMedia} onClose={() => setEditor(null)} onSave={next => { if (!locked) onChange(next); setEditor(null); }} />}
     {designing && !locked && <VoiceDesignDialog projectId={projectId} subjectId={subjectId} subject={subject} onBeforeSubmit={onBeforeVoiceDesign} onClose={() => setDesigning(false)} onAdopt={voice => { if (!locked && current.current.kind === "character") onChange({ ...current.current, ...voice }); }} />}
   </div>;

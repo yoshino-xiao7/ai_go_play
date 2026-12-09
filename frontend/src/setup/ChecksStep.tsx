@@ -155,8 +155,7 @@ export default function ChecksStep({ view }: { view: OnboardingView }) {
           >
             项目安装指引
           </a>
-          。已安装的外部 ComfyUI
-          需要在其原窗口重启；不使用的功能可返回模型步骤取消选择。
+          。外部启动的 ComfyUI 可在“ComfyUI 本地服务”中停止，然后用原启动器重新打开。不使用的功能可返回模型步骤取消选择。
         </p>
       )}
       <div className="setup-missing-header">

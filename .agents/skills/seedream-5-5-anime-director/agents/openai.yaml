@@ -1,0 +1,4 @@
+interface:
+  display_name: "ai-go-play · Seedream 5.5 日式动画生图导演"
+  short_description: "以 Seedream 5.5 官方规格为最高优先级，编排日式二维动画角色/场景/局部编辑与 Seedance 首尾帧提示词并输出画布交付卡"
+  default_prompt: "用 $seedream-5-5-anime-director 为当前日式二维动画任务编写 Seedream 5.5 中文提示词、跑离线自检，并更新画布 seedream_prompt 节点。"

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [int]$Port = 8765,
     [string]$DataDir,
@@ -16,7 +16,22 @@ $url = "http://127.0.0.1:$Port"
 $runtime = Join-Path $env:LOCALAPPDATA 'Manju\run'
 $bootstrapOpened = $false
 
+function Test-LocalPortOpen([int]$TargetPort, [int]$TimeoutMs = 120) {
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    try {
+        $iar = $tcp.BeginConnect('127.0.0.1', $TargetPort, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne($TimeoutMs, $false)) { return $false }
+        $tcp.EndConnect($iar)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $tcp.Dispose()
+    }
+}
+
 function Get-ManjuHealth {
+    if (-not (Test-LocalPortOpen $Port 120)) { return $null }
     try {
         $health = Invoke-RestMethod -Uri "$url/api/health" -TimeoutSec 2
         if ($health.ok -eq $true -and $health.version -and $health.root) {
@@ -45,6 +60,7 @@ function Open-ExistingPreparation {
 while ($true) {
 $mutex = New-Object System.Threading.Mutex($false, "Local\Manju.Start.$Port")
 $acquired = $false
+$preparing = $false
 try {
     try {
         $acquired = $mutex.WaitOne(0)
@@ -64,18 +80,31 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $workspace 'scripts\bootstrap.ps1'))) {
         throw 'Project files are missing. Download or clone the complete ai-go-play project, then run start.cmd from its root directory.'
     }
-    & (Join-Path $workspace 'scripts\bootstrap.ps1') -Workspace $workspace -NoBrowser:($NoBrowser -or $bootstrapOpened)
-    if (-not $NoBrowser) { $bootstrapOpened = $true }
-    $dependencyCheck = @'
+    $ready = $false
+    $probe = Join-Path $workspace 'scripts\bootstrap_core.py'
+    if ((Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath $probe)) {
+        try {
+            & $python -I -X utf8 $probe --project $workspace --check-ready
+            $ready = $LASTEXITCODE -eq 0
+        } catch {
+            Write-Verbose "The local Python environment needs repair: $_"
+        }
+    }
+    if (-not $ready) {
+        $preparing = $true
+        & (Join-Path $workspace 'scripts\bootstrap.ps1') -Workspace $workspace -NoBrowser:($NoBrowser -or $bootstrapOpened)
+        if (-not $NoBrowser) { $bootstrapOpened = $true }
+        $dependencyCheck = @'
 import sys
 try:
     import manju.cli, fastapi, uvicorn, multipart, PIL, httpx, psutil, websocket
 except ImportError:
     sys.exit(1)
 '@
-    & $python -I -X utf8 -c $dependencyCheck
-    if ($LASTEXITCODE -ne 0) {
-        throw "Dependencies are missing. Run in '$workspace':`n.\.venv\Scripts\python -m pip install -c requirements.lock -e '.[dev]'"
+        & $python -I -X utf8 -c $dependencyCheck
+        if ($LASTEXITCODE -ne 0) {
+            throw "Dependencies are missing. Run in '$workspace':`n.\.venv\Scripts\python -m pip install -c requirements.lock -e '.[dev]'"
+        }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $workspace 'frontend\dist\index.html'))) {
         throw "Frontend build is missing. Run in '$workspace':`nnpm --prefix frontend ci`nnpm --prefix frontend run build"
@@ -159,10 +188,10 @@ except (OSError, ValueError, RuntimeError) as error:
     $process = Get-Process -Id $serverProcessId
     $deadline = (Get-Date).AddSeconds(25)
     do {
-        Start-Sleep -Milliseconds 250
         $process.Refresh()
         if ($process.HasExited) { throw "Service exited. Read '$stderr' for the error." }
         $health = Get-ManjuHealth
+        if (-not $health) { Start-Sleep -Milliseconds 120 }
     } while (-not $health -and (Get-Date) -lt $deadline)
     if (-not $health) { throw "Service is still starting. Read '$stderr', then open $url." }
     if ($defaultConfiguration -and -not (Test-Path -LiteralPath $anchorPath)) {
@@ -181,7 +210,9 @@ except (OSError, ValueError, RuntimeError) as error:
     Write-Host "Storage: $($health.root)"
     Write-Host "Logs: $runtime"
     $bootstrapStatus = Join-Path $workspace '.manju\bootstrap\status.json'
-    [IO.File]::WriteAllText($bootstrapStatus, (@{status='ready';phase='Ready';progress=1;url=$url} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    if ($preparing -or $bootstrapOpened) {
+        [IO.File]::WriteAllText($bootstrapStatus, (@{status='ready';phase='本机服务已就绪，正在进入工作台';progress=1;url=$url} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    }
     if (-not $NoBrowser -and -not $bootstrapOpened) { Start-Process $url }
     break
 } catch {
@@ -196,7 +227,7 @@ except (OSError, ValueError, RuntimeError) as error:
         Write-Host "Unable to save the startup error log: $($_.Exception.Message)" -ForegroundColor Red
     }
     $bootstrapStatus = Join-Path $workspace '.manju\bootstrap\status.json'
-    if (Test-Path -LiteralPath (Split-Path -Parent $bootstrapStatus)) {
+    if (($preparing -or $bootstrapOpened) -and (Test-Path -LiteralPath (Split-Path -Parent $bootstrapStatus))) {
         [IO.File]::WriteAllText($bootstrapStatus, (@{status='failed';phase='Startup failed';progress=0;error=$failureMessage} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
     }
     if ($NoBrowser -or -not $bootstrapOpened) { exit 1 }

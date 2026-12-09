@@ -1,5 +1,42 @@
 """The verified H3 Turbo 8-step reference workflow."""
 
+import json
+import re
+from .store import DomainError
+
+
+def local_presets(root, catalog):
+    loader = catalog.get("LoraLoaderModelOnly", {})
+    choices = loader.get("input", {}).get("required", {}).get("lora_name", [[]])[0]
+    presets = {}
+    if not isinstance(choices, list):
+        return presets
+    for path in sorted((root / "workflows" / "h3-turbo").glob("*.json")):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,79}", path.stem):
+            continue
+        try:
+            spec = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(spec, dict):
+            continue
+        name, lora, strength = (spec.get(k) for k in ("name", "lora_name", "strength_model"))
+        if (isinstance(name, str) and name.strip() and lora in choices
+                and type(strength) in (int, float) and -20 <= strength <= 20):
+            presets[path.stem] = {"name": name.strip(), "lora_name": lora, "strength_model": strength}
+    return presets
+
+
+def resolve_preset(options, profile):
+    preset_id = options.get("preset")
+    if preset_id is None:
+        return {}
+    preset = profile.get("turbo_presets", {}).get(preset_id)
+    if preset is None:
+        raise DomainError(422, "所选本地 Turbo 工作流或依赖已不可用。", "video_preset_unavailable")
+    return {"turbo_preset": preset}
+
+
 MODELS = {
     "fl2va": "minimax_h3_fl2va_int8_convrot.safetensors",
     "clip": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",

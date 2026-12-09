@@ -222,6 +222,27 @@ def test_cloud_request_does_not_block_local_state(client, external):
     assert finish(service, job["id"])["status"] == "succeeded"
 
 
+def test_request_finishing_during_poll_keeps_its_terminal_status(client, external, monkeypatch):
+    service, peer = external
+    peer.wait = threading.Event()
+    peer.failure = 429
+    job = submit(client, project(client)["id"])
+    service.tick()
+    try:
+        assert peer.entered.wait(timeout=5)
+        future = service.external_jobs[job["id"]]
+        # The poll query has picked up the running job, then the cloud call ends.
+        def complete_request(_active_jobs):
+            peer.wait.set()
+            future.result(timeout=5)
+        monkeypatch.setattr(service.telemetry, "retain", complete_request)
+        service.tick()
+    finally:
+        peer.wait.set()
+    assert service.get(job["id"])["status"] == "failed"
+    assert len(peer.submissions) == 1
+
+
 @pytest.mark.parametrize("status", [400, 401, 403, 429, 500])
 def test_provider_errors_are_safe(client, external, status):
     service, peer = external

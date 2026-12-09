@@ -12,6 +12,22 @@ export const canConnectCameraMotion = (source: ReferenceNode, target: ReferenceN
   (!target.data.generation?.workflow_id || target.data.generation.workflow_id === "builtin-h3-local") &&
   !edges.some(edge => edge.id !== replacingId && edge.target === target.id && edgeRole(edge) === cameraMotionRole);
 export const canReference = (source?: ReferenceNode, target?: ReferenceNode) => {
+  if (target?.type === "seedance_prompt") {
+    return !!(
+      source &&
+      ((source.type === "subject" && (source.data.subject?.image_version_ids?.[0] || source.data.asset_version_id)) ||
+        (source.type === "media" && ["image", "video", "audio"].includes(source.data.kind || "") && source.data.asset_version_id) ||
+        (source.type === "seedream_prompt" && !!(source.data.seedream_package as { result_version_id?: string } | undefined)?.result_version_id))
+    );
+  }
+  if (target?.type === "seedream_prompt") {
+    return !!(
+      source &&
+      ((source.type === "subject" && (source.data.subject?.image_version_ids?.[0] || source.data.asset_version_id)) ||
+        (source.type === "media" && source.data.kind === "image" && source.data.asset_version_id) ||
+        (source.type === "seedream_prompt" && !!(source.data.seedream_package as { result_version_id?: string } | undefined)?.result_version_id))
+    );
+  }
   if (isVideoEnhanceWorkflow(target?.data.generation?.workflow_id)) {
     const watermark = target.data.generation?.workflow_id === VIDEO_WATERMARK_WORKFLOW;
     return target?.type === "media" && source?.type === "media" && (source.data.kind === "video" || watermark && source.data.kind === "image") && !!(source.data.asset_version_id || source.data.generation);
@@ -43,6 +59,7 @@ export function reconcileReferences<T extends ReferenceNode>(nodes: T[], edges: 
     incomingByTarget.set(edge.target, incoming);
   }
   return nodes.map(node => {
+    if (node.type === "seedance_prompt" || node.type === "seedream_prompt") return node;
     const draft = node.data.generation;
     const incoming = incomingByTarget.get(node.id) || [];
     if (!draft && !incoming.length) return node;

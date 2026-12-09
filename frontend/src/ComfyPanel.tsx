@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
-  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -21,7 +20,6 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "./api";
 import { Modal } from "./ui";
-import "./comfy.css";
 
 type ComfyInstallation = {
   path: string;
@@ -48,7 +46,9 @@ type ComfyStatus = {
   managed: boolean;
   pid: number | null;
   can_start: boolean;
+  supports_start_options?: boolean;
   can_stop: boolean;
+  external_stop_target?: string | null;
   error: string | null;
   queue: { running: number; pending: number } | null;
   started_at: string | null;
@@ -58,8 +58,17 @@ type ComfyLogs = { lines: string[]; path: string | null; truncated: boolean };
 type ScanResult = {
   installations: ComfyInstallation[];
   scanned_roots: string[];
+  bounded: boolean;
 };
 type Action = "scan" | "save" | "start" | "stop" | null;
+type StopConfirmation = {
+  identity: string;
+  externalTarget: string | null;
+  queue: ComfyStatus["queue"];
+};
+type ServiceRequest =
+  | { operation: "start"; body: { auto_discover?: boolean; installation_path?: string; port?: number } }
+  | { operation: "stop"; confirmation?: StopConfirmation };
 
 const stateLabels: Record<ComfyStatus["status"], string> = {
   not_configured: "等待配置",
@@ -72,19 +81,34 @@ const stateLabels: Record<ComfyStatus["status"], string> = {
   error: "启动遇到问题",
 };
 
-const stateDescriptions: Record<ComfyStatus["status"], string> = {
-  not_configured: "扫描本机安装，或填写已有的 ComfyUI 目录。",
+const stateDescriptions: Record<Exclude<ComfyStatus["status"], "external">, string> = {
+  not_configured: "启动时将查找本机的 ComfyUI 安装，也可以手动指定目录。",
   stopped: "已选用本机安装，可以在这里启动服务。",
   starting: "正在加载运行环境，服务就绪后会自动更新状态。",
   running: "本地服务已响应，可以打开 ComfyUI 工作流界面。",
-  stopping: "正在关闭工作台启动的服务进程。",
-  external: "已连接到其他程序启动的 ComfyUI，可直接打开使用。",
+  stopping: "正在关闭 ComfyUI 服务进程。",
   port_conflict: "当前端口正在被其他服务使用，请选择可用端口。",
   error: "查看启动日志，修正环境或路径后重新启动。",
 };
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+
+function stopIdentity(status: ComfyStatus | null) {
+  if (status?.status === "external" && status.external_stop_target)
+    return `external:${status.external_stop_target}`;
+  return status?.managed && status.can_stop
+    ? `managed:${status.port}:${status.pid}:${status.started_at}`
+    : null;
+}
+
+function serviceDescription(status: ComfyStatus) {
+  if (status.status !== "external") return stateDescriptions[status.status];
+  if (status.external_stop_target) return "已识别本机运行的外部 ComfyUI 进程，可在这里停止服务。";
+  if (status.external_stop_target === undefined)
+    return "当前工作台服务尚未提供外部实例停止功能。可从原启动程序停止，或更新并重启工作台。";
+  return "当前连接无法识别为可停止的本机进程。可刷新状态，或在 ComfyUI 所在设备的启动程序中停止。";
+}
 
 function samePath(first?: string | null, second?: string | null) {
   return (
@@ -99,6 +123,8 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
   const [installations, setInstallations] = useState<ComfyInstallation[]>([]);
   const [scannedRoots, setScannedRoots] = useState<string[]>([]);
   const [scanComplete, setScanComplete] = useState(false);
+  const [scanBounded, setScanBounded] = useState(false);
+  const [choosingForStart, setChoosingForStart] = useState(false);
   const [scanPath, setScanPath] = useState("");
   const [showScanPath, setShowScanPath] = useState(false);
   const [installationPath, setInstallationPath] = useState("");
@@ -110,14 +136,14 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
   const [logs, setLogs] = useState<ComfyLogs | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [confirmStop, setConfirmStop] = useState(false);
+  const [confirmStop, setConfirmStop] = useState<StopConfirmation | null>(null);
   const [copied, setCopied] = useState(false);
   const mounted = useRef(true);
   const formEdited = useRef(false);
   const statusSequence = useRef(0);
   const activeStatus = useRef<ComfyStatus | null>(null);
+  const firstCandidate = useRef<HTMLButtonElement>(null);
   const logView = useRef<HTMLPreElement>(null);
-  const panelView = useRef<HTMLDivElement>(null);
   const followLogs = useRef(true);
   const copiedTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -125,6 +151,8 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
 
   const applyStatus = useCallback((next: ComfyStatus) => {
     if (!mounted.current) return;
+    if (stopIdentity(activeStatus.current) !== stopIdentity(next)) setConfirmStop(null);
+    if (next.status !== "not_configured" || next.installation_path) setChoosingForStart(false);
     activeStatus.current = next;
     setStatus(next);
     setLoadError("");
@@ -146,7 +174,10 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
     const [stateResult, logResult] = results;
     if (sequence === statusSequence.current) {
       if (stateResult.status === "fulfilled") applyStatus(stateResult.value);
-      else setLoadError(messageOf(stateResult.reason));
+      else {
+        setLoadError(messageOf(stateResult.reason));
+        setConfirmStop(null);
+      }
     }
     if (logResult.status === "fulfilled") {
       setLogs((current) =>
@@ -161,10 +192,6 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     mounted.current = true;
     let disposed = false;
-    panelView.current
-      ?.closest<HTMLElement>('[role="dialog"]')
-      ?.focus({ preventScroll: true });
-    if (panelView.current) panelView.current.scrollTop = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       await refresh();
@@ -188,6 +215,10 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
       logView.current.scrollTop = logView.current.scrollHeight;
   }, [logs, section]);
 
+  useEffect(() => {
+    if (choosingForStart && section === "setup" && !action) firstCandidate.current?.focus();
+  }, [choosingForStart, section, action]);
+
   const validPort =
     Number.isInteger(Number(port)) &&
     Number(port) >= 1024 &&
@@ -203,8 +234,20 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
     status.managed &&
     ["running", "starting", "stopping"].includes(status.status);
   const busy = action !== null;
-  const online = status?.status === "running" || status?.status === "external";
-  const error = actionError || loadError || status?.error;
+  const unconfigured = status?.status === "not_configured" && !status.installation_path;
+  const manualPath = installationPath.trim();
+  const needsChoice = unconfigured && !manualPath && (
+    installations.length > 1 || (installations.length === 1 && scanBounded)
+  );
+  const canStart = unsaved
+    ? !!status && !status.managed && !transitioning &&
+      (status.status !== "port_conflict" || Number(port) !== status.port) &&
+      (!!manualPath || (unconfigured && installations.length > 0))
+    : status?.can_start || unconfigured;
+  const online = !loadError && (status?.status === "running" || status?.status === "external");
+  const identity = stopIdentity(status);
+  const statusError = status?.status === "external" && !status.external_stop_target ? null : status?.error;
+  const error = actionError || loadError || statusError;
 
   const saveSettings = async (path = installationPath) => {
     if (!path.trim()) {
@@ -246,6 +289,7 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
     setAction("scan");
     setActionError("");
     setFeedback("");
+    setChoosingForStart(false);
     try {
       const result = await api<ScanResult>("/api/comfy/scan", {
         method: "POST",
@@ -269,11 +313,12 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
           : result.scanned_roots,
       );
       setScanComplete(true);
+      setScanBounded((current) => path ? current || result.bounded : result.bounded);
       if (path)
         setFeedback(
           result.installations.length
             ? `在该目录找到 ${result.installations.length} 个安装。`
-            : "该目录未发现可用安装，可在下方直接填写安装路径。",
+            : "该目录未发现可用安装，可在启动配置中填写安装路径。",
         );
     } catch (caught) {
       if (mounted.current) setActionError(messageOf(caught));
@@ -282,33 +327,78 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const changeService = async (operation: "start" | "stop", force = false) => {
+  const changeService = async (request: ServiceRequest) => {
+    const { operation } = request;
+    const confirmation = request.operation === "stop" ? request.confirmation : undefined;
+    if (loadError || (operation === "stop" && !identity)) return;
+    if (confirmation && confirmation.identity !== identity) return;
+    const externalTarget = confirmation
+      ? confirmation.externalTarget
+      : status?.status === "external" ? status.external_stop_target : null;
     setAction(operation);
     setActionError("");
     setFeedback("");
     try {
       const next = await api<ComfyStatus>(`/api/comfy/${operation}`, {
         method: "POST",
-        body: JSON.stringify(operation === "stop" ? { force } : {}),
+        body: JSON.stringify(request.operation === "start" ? request.body : {
+          force: !!confirmation,
+          ...(externalTarget && { external_stop_target: externalTarget }),
+        }),
       });
       if (!mounted.current) return;
       statusSequence.current += 1;
+      if (operation === "start") formEdited.current = false;
       applyStatus(next);
-      setConfirmStop(false);
+      setConfirmStop(null);
       followLogs.current = true;
       void refresh();
     } catch (caught) {
       if (!mounted.current) return;
-      if (
-        caught instanceof ApiError &&
-        (caught.detail as { code?: string })?.code === "comfy_queue_busy"
-      ) {
-        setConfirmStop(true);
-      } else setActionError(messageOf(caught));
-      void refresh();
+      const detail = caught instanceof ApiError
+        ? caught.detail as { code?: string; queue?: ComfyStatus["queue"] } & Partial<ScanResult> | null
+        : null;
+      if (operation === "start" && detail?.installations &&
+          (detail.code === "comfy_installation_ambiguous" || detail.code === "comfy_installation_not_found")) {
+        setInstallations(detail.installations);
+        setScannedRoots(detail.scanned_roots ?? []);
+        setScanBounded(!!detail.bounded);
+        setScanComplete(true);
+        setChoosingForStart(detail.installations.length > 0);
+        setSection("setup");
+        if (!detail.installations.length) setActionError(messageOf(caught));
+      } else if (detail?.code === "comfy_queue_busy" && identity && identity === stopIdentity(activeStatus.current)) {
+        setConfirmStop({
+          identity, externalTarget: externalTarget || null,
+          queue: detail.queue === undefined ? status?.queue ?? null : detail.queue,
+        });
+      } else {
+        setConfirmStop(null);
+        setActionError(messageOf(caught));
+      }
+      await refresh();
     } finally {
       if (mounted.current) setAction(null);
     }
+  };
+
+  const startService = (selected?: ComfyInstallation) => {
+    if (!canStart || busy || loadError || !validPort) return;
+    if ((unconfigured || unsaved || selected) && status?.supports_start_options !== true) {
+      setChoosingForStart(false);
+      setSection("setup");
+      setActionError("当前工作台服务版本较旧。请先选择安装或保存配置，再点击「启动服务」。更新并重启工作台后可直接启动。");
+      return;
+    }
+    if (needsChoice && !selected) {
+      setChoosingForStart(true);
+      setSection("setup");
+      return;
+    }
+    const explicitPath = selected?.path || (unsaved && (manualPath || installations[0]?.path));
+    const body = explicitPath ? { installation_path: explicitPath, port: Number(port) }
+      : unconfigured ? { auto_discover: true, installation_path: installations[0]?.path } : {};
+    void changeService({ operation: "start", body });
   };
 
   const copyLogs = async () => {
@@ -323,31 +413,28 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="ComfyUI 本地服务" onClose={onClose} wide className="management-modal comfy-modal">
-      <div className="management-layout">
-      <nav className="management-nav" aria-label="本地服务设置分类">
-        <span className="management-nav-label">本地生成</span>
-        <button aria-current={section === "setup" ? "page" : undefined} onClick={() => setSection("setup")}><CircuitBoard size={18} />安装与启动</button>
-        <button aria-current={section === "logs" ? "page" : undefined} onClick={() => setSection("logs")}><Terminal size={18} />运行日志</button>
-        <p>连接本机 ComfyUI，管理创作所需的生成服务。</p>
-      </nav>
-      <div className="comfy-panel" ref={panelView}>
+    <Modal title="ComfyUI 本地服务" onClose={onClose} wide className="comfy-modal">
+      <div className="comfy-panel">
         <div className="comfy-service-card">
           <div className="comfy-service-heading">
             <div className="comfy-service-icon">
-              <CircuitBoard size={30} strokeWidth={1.4} />
+              <CircuitBoard size={23} />
             </div>
             <div>
               <div className="comfy-service-name">
-                <h2>ComfyUI</h2>
-                <span className={`comfy-state ${status?.status || "is-loading"}`}>
+                <h3>服务状态</h3>
+                <span className={`comfy-state ${loadError ? "error" : status?.status || "is-loading"}`} role="status">
                   <i />
-                  {status ? stateLabels[status.status] : "正在连接"}
+                  {loadError ? "状态不可用" : status ? stateLabels[status.status] : "正在连接"}
                 </span>
               </div>
               <p>
-                {status
-                  ? stateDescriptions[status.status]
+                {loadError ? "请刷新服务状态后再操作。" : needsChoice
+                  ? choosingForStart ? "请在下方选择要启动的 ComfyUI 安装。" : "请选择本次要启动的 ComfyUI 安装。"
+                  : unconfigured && !unsaved && installations.length === 1
+                  ? `已找到 ${installations[0].name || "ComfyUI"}，点击「启动服务」即可使用此安装。`
+                  : status
+                  ? serviceDescription(status)
                   : "正在读取本机服务配置与运行状态。"}
               </p>
             </div>
@@ -364,31 +451,32 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
                 打开 ComfyUI
               </a>
             )}
-            {status?.can_stop ? (
+            {status && (identity || status.status === "external" || status.status === "stopping") ? (
               <button
                 className="comfy-button stop"
-                onClick={() => void changeService("stop")}
-                disabled={busy || status.status === "stopping"}
+                onClick={() => void changeService({ operation: "stop" })}
+                disabled={busy || !!loadError || !identity || !!confirmStop || status.status === "stopping"}
               >
                 {action === "stop" || status.status === "stopping" ? (
                   <LoaderCircle className="spin" size={14} />
                 ) : (
                   <Square size={13} />
                 )}
-                停止服务
+                {action === "stop" || status.status === "stopping" ? "正在停止" : "停止服务"}
               </button>
-            ) : (
+            ) : !online && (
               <button
                 className="comfy-button primary"
-                onClick={() => void changeService("start")}
-                disabled={!status?.can_start || busy || unsaved || !validPort}
+                onClick={() => startService()}
+                disabled={!canStart || !!loadError || busy || !validPort}
               >
                 {action === "start" || status?.status === "starting" ? (
                   <LoaderCircle className="spin" size={15} />
                 ) : (
                   <Play size={14} />
                 )}
-                {status?.status === "starting" ? "正在启动" : "启动服务"}
+                {action === "start" || status?.status === "starting" ? "正在启动"
+                  : needsChoice ? "选择安装" : unsaved ? "保存并启动" : "启动服务"}
               </button>
             )}
           </div>
@@ -397,15 +485,8 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
               <Server size={12} />
               {status?.base_url || `http://127.0.0.1:${port || "8188"}`}
             </span>
-            <span>
-              <i className={status?.managed ? "managed" : ""} />
-              {status?.managed
-                ? "工作台管理"
-                : status?.status === "external"
-                  ? "外部启动"
-                  : "本机运行"}
-            </span>
-            {status?.queue && (
+            {status?.managed && <span>工作台管理</span>}
+            {!loadError && status?.queue && (
               <span>
                 {status.queue.running} 个运行中 · {status.queue.pending}{" "}
                 个排队中
@@ -442,25 +523,26 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
             )}
           </div>
         )}
-        {confirmStop && (
-          <div className="comfy-stop-confirm">
+        {confirmStop && confirmStop.identity === identity && (
+          <div className="comfy-stop-confirm" role="alert">
             <AlertCircle size={18} />
             <div>
-              <strong>ComfyUI 中还有生成任务</strong>
+              <strong>{confirmStop.queue ? "ComfyUI 中还有生成任务" : "暂时无法确认 ComfyUI 队列状态"}</strong>
               <p>
-                停止服务会中断正在运行的任务。确认后将关闭本工作台启动的进程。
+                {confirmStop.queue && `当前有 ${confirmStop.queue.running} 个运行中、${confirmStop.queue.pending} 个排队中。`}
+                {confirmStop.externalTarget ? "停止此外部实例" : "停止服务"}会中断此实例上的运行和排队任务。
               </p>
             </div>
             <button
               className="comfy-button secondary"
-              onClick={() => setConfirmStop(false)}
+              onClick={() => setConfirmStop(null)}
               disabled={busy}
             >
               继续运行
             </button>
             <button
               className="comfy-button stop"
-              onClick={() => void changeService("stop", true)}
+              onClick={() => void changeService({ operation: "stop", confirmation: confirmStop })}
               disabled={busy}
             >
               {action === "stop" ? "正在停止" : "停止并中断任务"}
@@ -468,8 +550,24 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        <div className="comfy-columns">
-          <section className="comfy-setup" hidden={section !== "setup"}>
+        <nav className="comfy-nav" aria-label="本地服务设置分类">
+          <button
+            data-autofocus
+            aria-current={section === "setup" ? "page" : undefined}
+            onClick={() => setSection("setup")}
+          >
+            安装与启动
+          </button>
+          <button
+            aria-current={section === "logs" ? "page" : undefined}
+            onClick={() => setSection("logs")}
+          >
+            运行日志
+          </button>
+        </nav>
+
+        <section className="comfy-setup" hidden={section !== "setup"}>
+          <div className="comfy-discovery">
             <div className="comfy-section-heading">
               <h3>本机安装</h3>
               <button
@@ -491,12 +589,13 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
             </div>
             <div className="comfy-installations">
               {installations.length ? (
-                installations.map((installation) => (
+                installations.map((installation, index) => (
                   <button
                     key={installation.path}
+                    ref={index === 0 ? firstCandidate : undefined}
                     className={`comfy-installation ${samePath(installation.path, status?.installation_path) ? "selected" : ""}`}
                     disabled={busy || settingsLocked}
-                    onClick={() => void saveSettings(installation.path)}
+                    onClick={() => choosingForStart ? startService(installation) : void saveSettings(installation.path)}
                   >
                     <span className="comfy-installation-icon">
                       <FolderOpen size={19} strokeWidth={1.5} />
@@ -509,6 +608,7 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
                             ? "便携版"
                             : "独立环境"}
                         </small>
+                        {choosingForStart && <small>选择并启动</small>}
                       </strong>
                       <span title={installation.path}>{installation.path}</span>
                     </span>
@@ -597,176 +697,164 @@ export default function ComfyPanel({ onClose }: { onClose: () => void }) {
                 ))}
               </details>
             )}
+          </div>
 
-            <form
-              className="comfy-settings-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveSettings();
-              }}
-            >
-              <div className="comfy-section-heading">
-                <h3>启动配置</h3>
-                {settingsLocked && <span>停止服务后可修改</span>}
-              </div>
-              <label htmlFor="comfy-installation-path">ComfyUI 安装目录</label>
-              <input
-                id="comfy-installation-path"
-                value={installationPath}
-                onChange={(event) => {
-                  formEdited.current = true;
-                  setInstallationPath(event.target.value);
-                  setFeedback("");
-                }}
-                placeholder="例如 D:\AI\ComfyUI_windows_portable"
-                disabled={settingsLocked || busy}
-                spellCheck={false}
-                autoComplete="off"
-              />
-              <div className="comfy-port-row">
-                <label htmlFor="comfy-port">
-                  服务端口
-                  <input
-                    id="comfy-port"
-                    type="number"
-                    inputMode="numeric"
-                    min={1024}
-                    max={65535}
-                    value={port}
-                    onChange={(event) => {
-                      formEdited.current = true;
-                      setPort(event.target.value);
-                      setFeedback("");
-                    }}
-                    disabled={settingsLocked || busy}
-                  />
-                </label>
-                <button
-                  className="comfy-button secondary"
-                  type="submit"
-                  disabled={
-                    settingsLocked ||
-                    busy ||
-                    !installationPath.trim() ||
-                    !validPort ||
-                    (!unsaved && !!status?.installation)
-                  }
-                >
-                  {action === "save" ? (
-                    <LoaderCircle size={14} className="spin" />
-                  ) : (
-                    <Save size={14} />
-                  )}
-                  {action === "save" ? "保存中" : "保存配置"}
-                </button>
-              </div>
-              {!validPort && (
-                <p className="comfy-form-note">
-                  端口需为 1024 至 65535 之间的整数。
-                </p>
-              )}
-              {unsaved && validPort && (
-                <p className="comfy-form-note">
-                  配置有修改，保存后可启动服务。
-                </p>
-              )}
-              {feedback && (
-                <p className="comfy-form-feedback" role="status">
-                  <Check size={13} />
-                  {feedback}
-                </p>
-              )}
-              {status?.installation?.python_path && (
-                <div className="comfy-python-path">
-                  <span>Python 环境</span>
-                  <code title={status.installation.python_path}>
-                    {status.installation.python_path}
-                  </code>
-                </div>
-              )}
-            </form>
-          </section>
-
-          <section className="comfy-logs" hidden={section !== "logs"}>
+          <form
+            className="comfy-settings-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveSettings();
+            }}
+          >
             <div className="comfy-section-heading">
-              <h3>
-                <Terminal size={15} />
-                服务日志
-              </h3>
+              <h3>启动配置</h3>
+              {settingsLocked && <span>停止服务后可修改</span>}
+            </div>
+            <label htmlFor="comfy-installation-path">ComfyUI 安装目录</label>
+            <input
+              id="comfy-installation-path"
+              value={installationPath}
+              onChange={(event) => {
+                formEdited.current = true;
+                setChoosingForStart(false);
+                setInstallationPath(event.target.value);
+                setFeedback("");
+              }}
+              placeholder="例如 D:\AI\ComfyUI_windows_portable"
+              disabled={settingsLocked || busy}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <div className="comfy-port-row">
+              <label htmlFor="comfy-port">
+                服务端口
+                <input
+                  id="comfy-port"
+                  type="number"
+                  inputMode="numeric"
+                  min={1024}
+                  max={65535}
+                  value={port}
+                  onChange={(event) => {
+                    formEdited.current = true;
+                    setChoosingForStart(false);
+                    setPort(event.target.value);
+                    setFeedback("");
+                  }}
+                  disabled={settingsLocked || busy}
+                />
+              </label>
               <button
-                className="comfy-log-copy"
-                title="复制日志"
-                onClick={() => void copyLogs()}
-                disabled={!logs?.lines.length}
+                className="comfy-button secondary"
+                type="submit"
+                disabled={
+                  settingsLocked ||
+                  busy ||
+                  !installationPath.trim() ||
+                  !validPort ||
+                  (!unsaved && !!status?.installation)
+                }
               >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? "已复制" : "复制"}
+                {action === "save" ? (
+                  <LoaderCircle size={14} className="spin" />
+                ) : (
+                  <Save size={14} />
+                )}
+                {action === "save" ? "保存中" : "保存配置"}
               </button>
             </div>
-            {logError && (
-              <p className="comfy-log-error">
-                <AlertCircle size={13} />
-                {logError}
+            {!validPort && (
+              <p className="comfy-form-note">
+                端口需为 1024 至 65535 之间的整数。
               </p>
             )}
-            {logs?.lines.length ? (
-              <pre
-                ref={logView}
-                className="comfy-log-output"
-                tabIndex={0}
-                aria-label="ComfyUI 服务日志"
-                onScroll={(event) => {
-                  const element = event.currentTarget;
-                  followLogs.current =
-                    element.scrollHeight -
-                      element.scrollTop -
-                      element.clientHeight <
-                    40;
-                }}
-              >
-                {logs.lines.join("\n")}
-              </pre>
-            ) : (
-              <div className="comfy-log-empty">
-                {transitioning ? (
-                  <LoaderCircle size={26} className="spin" />
-                ) : (
-                  <Terminal size={26} strokeWidth={1.2} />
-                )}
-                <p>
-                  {transitioning
-                    ? "等待进程输出…"
-                    : status?.status === "external"
-                      ? "外部实例的日志请在其启动程序中查看"
-                      : "启动服务后，在这里查看运行日志"}
-                </p>
+            {unsaved && validPort && (
+              <p className="comfy-form-note">
+                {manualPath || (unconfigured && installations.length > 0)
+                  ? "启动时会保存当前安装目录与端口，也可以单独保存配置。"
+                  : "请填写安装目录，或扫描并选择本机安装后使用当前端口。"}
+              </p>
+            )}
+            {feedback && (
+              <p className="comfy-form-feedback" role="status">
+                <Check size={13} />
+                {feedback}
+              </p>
+            )}
+            {status?.installation?.python_path && (
+              <div className="comfy-python-path">
+                <span>Python 环境</span>
+                <code title={status.installation.python_path}>
+                  {status.installation.python_path}
+                </code>
               </div>
             )}
-            <div className="comfy-log-footer">
-              <span title={logs?.path || undefined}>
-                {logs?.path || "日志保存在本机"}
-              </span>
-              {logs?.truncated && <small>最近 200 行</small>}
+          </form>
+        </section>
+
+        <section className="comfy-logs" hidden={section !== "logs"}>
+          <div className="comfy-section-heading">
+            <h3>工作台服务日志</h3>
+            <button
+              className="comfy-button secondary compact"
+              title="复制日志"
+              onClick={() => void copyLogs()}
+              disabled={!logs?.lines.length}
+            >
+              {copied ? <Check size={13} /> : <Copy size={13} />}
+              {copied ? "已复制" : "复制"}
+            </button>
+          </div>
+          {status?.status === "external" && !!logs?.lines.length && (
+            <p className="comfy-log-note">当前外部实例的日志可在其启动程序中查看。</p>
+          )}
+          {logError && (
+            <p className="comfy-log-error">
+              <AlertCircle size={13} />
+              {logError}
+            </p>
+          )}
+          {logs?.lines.length ? (
+            <pre
+              ref={logView}
+              className="comfy-log-output"
+              tabIndex={0}
+              aria-label="ComfyUI 服务日志"
+              onScroll={(event) => {
+                const element = event.currentTarget;
+                followLogs.current =
+                  element.scrollHeight -
+                    element.scrollTop -
+                    element.clientHeight <
+                  40;
+              }}
+            >
+              {logs.lines.join("\n")}
+            </pre>
+          ) : (
+            <div className="comfy-log-empty">
+              {transitioning ? (
+                <LoaderCircle size={26} className="spin" />
+              ) : (
+                <Terminal size={26} strokeWidth={1.2} />
+              )}
+              <p>
+                {transitioning
+                  ? "等待进程输出…"
+                  : status?.status === "external"
+                    ? "外部实例的日志请在其启动程序中查看"
+                    : "启动服务后，在这里查看运行日志"}
+              </p>
             </div>
-          </section>
-        </div>
+          )}
+          <div className="comfy-log-footer">
+            <span title={logs?.path || undefined}>
+              {logs?.path || "日志保存在本机"}
+            </span>
+            {logs?.truncated && <small>最近 200 行</small>}
+          </div>
+        </section>
       </div>
-      </div>
-      <footer className="comfy-panel-footer">
-        <span>
-          <CircuitBoard size={13} />
-          本地生成服务
-        </span>
-        {online && (
-          <a href={status.base_url} target="_blank" rel="noreferrer">
-            前往工作流界面
-            <ArrowUpRight size={13} />
-          </a>
-        )}
-        <button className="comfy-button secondary compact" onClick={onClose}>
-          返回工作台
-        </button>
-      </footer>
     </Modal>
   );
 }

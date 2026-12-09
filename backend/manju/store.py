@@ -79,7 +79,7 @@ class Store:
                 self._index_subject_media(row["id"], images, row["voice_version_id"])
             # Older builds saved @ references without project membership. Repair
             # that index on open so existing drafts receive deletion protection.
-            for canvas in self.conn.execute("SELECT project_id,nodes FROM canvases WHERE instr(nodes, '\"generation\"') > 0 OR instr(nodes, '\"image_history\"') > 0 OR instr(nodes, '\"previous_image_version_id\"') > 0 OR instr(nodes, '\"subject\"') > 0 OR instr(nodes, '\"shot\"') > 0 OR instr(nodes, '\"production_settings\"') > 0 OR instr(nodes, '\"composite\"') > 0 OR instr(nodes, '\"timeline\"') > 0").fetchall():
+            for canvas in self.conn.execute("SELECT project_id,nodes FROM canvases WHERE instr(nodes, '\"generation\"') > 0 OR instr(nodes, '\"image_history\"') > 0 OR instr(nodes, '\"previous_image_version_id\"') > 0 OR instr(nodes, '\"subject\"') > 0 OR instr(nodes, '\"shot\"') > 0 OR instr(nodes, '\"production_settings\"') > 0 OR instr(nodes, '\"composite\"') > 0 OR instr(nodes, '\"timeline\"') > 0 OR instr(nodes, '\"seedance_package\"') > 0 OR instr(nodes, '\"seedream_package\"') > 0").fetchall():
                 for node in json.loads(canvas["nodes"]):
                     for version_id in self.node_version_ids(node, strict=False):
                         self.conn.execute("INSERT OR IGNORE INTO project_assets(project_id,asset_id,added_at) SELECT ?,asset_id,? FROM versions WHERE id=?", (canvas["project_id"], now(), version_id))
@@ -372,6 +372,44 @@ class Store:
             for key in ("job_id", "created_at"):
                 if entry.get(key) is not None and (not isinstance(entry[key], str) or not entry[key]):
                     invalid("image history metadata")
+        seedance = data.get("seedance_package")
+        if seedance is not None:
+            if not isinstance(seedance, dict):
+                invalid("seedance package")
+            else:
+                refs = seedance.get("references", [])
+                if not isinstance(refs, list):
+                    invalid("seedance references")
+                else:
+                    for ref in refs:
+                        if not isinstance(ref, dict):
+                            invalid("seedance reference")
+                            continue
+                        vid = ref.get("version_id")
+                        if vid:
+                            add(vid)
+                result_vid = seedance.get("result_version_id")
+                if result_vid:
+                    add(result_vid)
+        seedream = data.get("seedream_package")
+        if seedream is not None:
+            if not isinstance(seedream, dict):
+                invalid("seedream package")
+            else:
+                refs = seedream.get("references", [])
+                if not isinstance(refs, list):
+                    invalid("seedream references")
+                else:
+                    for ref in refs:
+                        if not isinstance(ref, dict):
+                            invalid("seedream reference")
+                            continue
+                        vid = ref.get("version_id")
+                        if vid:
+                            add(vid)
+                result_vid = seedream.get("result_version_id")
+                if result_vid:
+                    add(result_vid)
         draft = data.get("generation")
         if draft is None:
             return identifiers
@@ -405,6 +443,8 @@ class Store:
     @staticmethod
     def validate_canvas(payload: dict) -> tuple:
         from .camera_motion import normalize_camera_motion
+        from .seedance_prompt import normalize_seedance_package
+        from .seedream_prompt import normalize_seedream_package
 
         nodes, edges = payload.get("nodes", []), payload.get("edges", [])
         viewport = payload.get("viewport", {"x": 0, "y": 0, "zoom": 1})
@@ -416,12 +456,16 @@ class Store:
             if len(identifiers) != len(nodes) or any(not isinstance(identifier, str) or not identifier for identifier in identifiers):
                 raise ValueError("duplicate node id")
             for node in nodes:
-                if node.get("type", "media") not in ("media", "text", "group", "frame", "subject", "camera_motion"):
+                if node.get("type", "media") not in ("media", "text", "group", "frame", "subject", "camera_motion", "seedance_prompt", "seedream_prompt"):
                     raise ValueError("node type")
                 if not isinstance(node.get("data", {}), dict):
                     raise ValueError("node data")
                 if node.get("type") == "camera_motion":
                     normalize_camera_motion(node["data"].get("camera_motion"))
+                if node.get("type") == "seedance_prompt":
+                    normalize_seedance_package(node["data"].get("seedance_package"))
+                if node.get("type") == "seedream_prompt":
+                    normalize_seedream_package(node["data"].get("seedream_package"))
                 Store.node_version_ids(node)
                 position = node["position"]
                 if any(not math.isfinite(float(position[key])) for key in ("x", "y")):
@@ -449,7 +493,7 @@ class Store:
                 if role == "reference":
                     source = nodes_by_id[edge["source"]]
                     target = nodes_by_id[edge["target"]]
-                    if target.get("type") != "media" or target.get("data", {}).get("kind") not in ("image", "video", "audio"):
+                    if target.get("type") not in ("seedance_prompt", "seedream_prompt") and (target.get("type") != "media" or target.get("data", {}).get("kind") not in ("image", "video", "audio")):
                         raise ValueError("reference target")
             edge_ids = {edge["id"] for edge in edges}
             if len(edge_ids) != len(edges):

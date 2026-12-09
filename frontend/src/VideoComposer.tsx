@@ -2,7 +2,7 @@ import {ReferenceTile,useReferencePreview} from "./ReferenceMedia";
 import StudioSelect from "./StudioSelect";
 import VideoWorkflow from "./VideoWorkflow";
 import VideoReferenceEditor from "./VideoReferenceEditor";
-import {videoEngines} from "./videoProfile";
+import {videoWorkflowChoices} from "./videoProfile";
 import type {VideoDefaults,VideoProfile as Profile} from "./videoProfile";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, AtSign, Check, ChevronDown, Clock3, Crosshair, Film, LoaderCircle, Music2, Plus, RefreshCw, Settings2, Square, Upload, X } from "lucide-react";
@@ -14,7 +14,6 @@ import PromptEditor from "./PromptEditor";
 import type { PromptEditorHandle } from "./PromptEditor";
 import { normalizeVideoReferences, promptParts, referenceId, referencesAfterPromptEdit } from "./referenceModel";
 import VideoParameterPopover, { VideoDuration } from "./VideoParameterPopover";
-import "./video.css";
 import {GenerationProgress, useGenerationJob} from "./GenerationProgress";
 
 export const defaultVideoDraft=(defaults?:VideoDefaults):GenerationDraft=>({kind:"video",mode:"text_to_image",video_mode:"text",workflow_id:"builtin-h3-local",video_options:{engine:"native",sampler:"res_multistep",scheduler:"simple",ref_image_size:"1024"},prompt:"",references:[],parameters:{width:defaults?.width??864,height:defaults?.height??480,steps:defaults?.steps??20,cfg:defaults?.cfg??1,seed:defaults?.seed??-1},duration:defaults?.duration??4,audio:defaults?.audio??true});
@@ -33,7 +32,14 @@ const durationFrames = (duration: number) => Math.ceil((duration * h3Fps - 5) / 
 
 export default function VideoComposer(props:Props){
   const {hoverReference,openReference,renderReferencePreview}=useReferencePreview();
-  const draft={...defaultVideoDraft(),...props.draft,parameters:{...defaultVideoDraft().parameters,...props.draft?.parameters}};
+  const baseDraft=defaultVideoDraft();
+  const draft:GenerationDraft={
+    ...baseDraft,
+    ...props.draft,
+    prompt:typeof props.draft?.prompt==="string"?props.draft.prompt:"",
+    references:Array.isArray(props.draft?.references)?props.draft.references.map(ref=>({...ref,title:typeof ref?.title==="string"?ref.title:""})):[],
+    parameters:{...baseDraft.parameters,...(props.draft?.parameters&&typeof props.draft.parameters==="object"?props.draft.parameters:{})},
+  };
   const latest=useRef(draft);latest.current=draft;
   const knownReferences=useRef(new Map<string,ImageReference>());
   draft.references.forEach(ref=>knownReferences.current.set(referenceId(ref),ref));
@@ -55,7 +61,11 @@ export default function VideoComposer(props:Props){
   const frameCount = exactFrames ?? durationFrames(draft.duration ?? 4);
   const invalidFrameCount = exactFrames !== undefined && (!Number.isInteger(exactFrames) || exactFrames < minFrames || exactFrames > maxFrames || (exactFrames - minFrames) % frameStep !== 0);
   const canAddGuide = engine !== "director" && profile?.h3_guides_ready !== false && guides.length < guideLimit;
-  const environment=profile?.engines?.[engine]??profile,ready=environment?.ready;
+  const preset=draft.video_options?.preset;
+  const workflowChoices=videoWorkflowChoices(profile);
+  const selected=workflowChoices.find(choice=>choice.engine===engine && choice.preset===preset);
+  const environment=preset && !selected ? {ready:false,errors:["所选本地工作流不可用，请重新选择。"]} : profile?.engines?.[engine]??profile;
+  const ready=environment?.ready;
   const active=!!job&&(activeGenerationStates.has(job.status)||job.status==="unknown");
   const liveJob=useGenerationJob(draft.last_job_id);
   useEffect(()=>{if(liveJob)setJob(liveJob);else if(!draft.last_job_id)setJob(undefined);},[liveJob,draft.last_job_id]);
@@ -84,10 +94,10 @@ export default function VideoComposer(props:Props){
     props.onBeginEdit();
     change({video_mode:value,references:refs.map((ref,index)=>({...ref,role:value==="frames"?(index===0?"first_frame":"last_frame"):"reference"}))});
   }
-  function selectEngine(value:VideoEngine){
+  function selectEngine(value:VideoEngine,preset?:string){
     props.onBeginEdit();
     const reference=value==="turbo";
-    change({video_options:{...draft.video_options,engine:value},...(reference?{
+    change({video_options:{...draft.video_options,engine:value,preset},...(reference?{
       video_mode:"reference",
       references:refs.map(ref=>({...ref,role:"reference"})),
     }:{})});
@@ -99,7 +109,7 @@ export default function VideoComposer(props:Props){
     const existing=current.references.find(ref=>ref.version_id===input.version_id);
     if(!existing&&current.references.length>=12){setError("最多引用 12 个素材。");return;}
     if(!existing&&current.video_mode==="frames"&&((input.media_type||"image")!=="image"||current.references.length>=2)){setError("首尾帧分别最多一张图片，其他素材请使用全参考模式。");return;}
-    const base=input.title.replace(/@/g,"")||"参考素材";let title=base,index=2;
+    const base=(input.title||"").replace(/@/g,"")||"参考素材";let title=base,index=2;
     while(current.references.some(ref=>ref.title===title))title=base+" · "+index++;
     const ref:ImageReference=existing||{...input,id:crypto.randomUUID(),title,source:"mention",edge_id:undefined,role:current.video_mode==="frames"?(current.references.some(r=>r.role==="first_frame")?"last_frame":"first_frame"):"reference",use_description:true};
     title=ref.title;
@@ -181,7 +191,9 @@ export default function VideoComposer(props:Props){
       }
       await props.onBeforeSubmit();
       const result=await api<GenerationJob>("/api/generations",{method:"POST",body:JSON.stringify(request)});
-      change({last_job_id:result.id,pending_request_id:undefined,pending_submission:undefined});setJob(result);await props.onBeforeSubmit();
+      // A refilled draft became a new round: keep the lineage locally, clear the refill marker.
+      const refilled=latest.current.refill_of;
+      change({last_job_id:result.id,pending_request_id:undefined,pending_submission:undefined,refill_of:undefined,...(refilled?{round_links:{...(latest.current.round_links||{}),[result.id]:refilled.job_id}}:{})});setJob(result);await props.onBeforeSubmit();
     }catch(e){setError(message(e));if(e instanceof ApiError){change({pending_request_id:undefined,pending_submission:undefined});}}
     finally{setBusy(false);}
   }
@@ -192,7 +204,12 @@ export default function VideoComposer(props:Props){
     ...guide, title:guide.title ?? `${guideKind[guide.media_type]}引导 ${index+1}`, source:"mention",
   }));
   return <section className="video-composer nodrag nopan nowheel" aria-label="视频创作" onPointerDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()}>
-    <header className="video-composer-tools"><span className="video-composer-label">视频创作</span><div><button title="刷新本地模型状态" onClick={()=>void refresh()}><RefreshCw size={14}/></button><button title="视频工作流设置" aria-expanded={advanced} onClick={()=>{setMenu(null);setAdvanced(!advanced);}}><Settings2 size={16}/></button></div></header>
+    <header className="video-composer-tools video-workflow-controls">
+      <button type="button" title="刷新本地模型状态" aria-label="刷新本地模型状态" onClick={() => void refresh()}><RefreshCw size={14} /></button>
+      <button type="button" title="视频工作流设置" aria-label="视频工作流设置" aria-expanded={advanced}
+        onClick={() => { setMenu(null); setAdvanced(!advanced); }}><Settings2 size={16} /></button>
+    </header>
+    {draft.refill_of && <div className="composer-refill" role="status"><span className="composer-refill-tag">回填</span><span>来自 {new Date(draft.refill_of.created_at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})} 的一轮：描述、参数和素材版本与当时一致。点生成会成为新的一轮，原记录不变。</span>{draft.refill_of.seed!==undefined&&(draft.parameters.seed===-1?<button disabled={blocked} onClick={()=>{props.onBeginEdit();change({parameters:{...latest.current.parameters,seed:draft.refill_of!.seed!}});}}>沿用原种子 {draft.refill_of.seed}</button>:<button disabled={blocked} onClick={()=>{props.onBeginEdit();change({parameters:{...latest.current.parameters,seed:-1}});}}>改用随机种子</button>)}<button aria-label="清除回填标记" disabled={blocked} onClick={()=>change({refill_of:undefined})}><X size={12}/></button></div>}
     {props.cameraMotionLabel && <div className="video-camera-motion" title="连接的运镜会在生成时加入 H3 的提示词"><Crosshair size={14} />运镜 · {props.cameraMotionLabel}</div>}
     <div className="video-reference-strip">
       {refs.map((ref,index)=><div className="video-reference-slot" key={referenceId(ref)}>
@@ -242,7 +259,7 @@ export default function VideoComposer(props:Props){
     <input ref={fileInput} type="file" hidden multiple accept="image/*,video/*,audio/*" onChange={e=>void upload(e.target.files)}/>
     <PromptEditor onReferenceHover={hoverReference} ref={editor} value={draft.prompt} references={refs} disabled={blocked} placeholder="描述镜头、人物动作与声音，输入 @ 引用素材。例：@角色 向镜头走来，风吹动衣摆，轻柔的脚步声。" onFocus={props.onBeginEdit} onChange={changePrompt} onKeyDown={e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)&&!composing.current){e.preventDefault();if(!invalid&&ready&&draft.prompt.trim())void submit();}}} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}/>
     <footer className="video-controls">
-      <button ref={modelButton} className="video-control video-model-control" aria-label="视频模型" aria-haspopup="dialog" aria-expanded={menu==="model"} disabled={blocked} onClick={()=>toggleMenu("model")}>H3 {videoEngines[engine].short}<span className="video-local-mark">本地</span><ChevronDown size={12}/></button>
+      <button ref={modelButton} className="video-control video-model-control" aria-label="视频模型" aria-haspopup="dialog" aria-expanded={menu==="model"} disabled={blocked} onClick={()=>{toggleMenu("model");if(menu!=="model")void refresh();}}>H3 {selected?.short??"工作流不可用"}<span className="video-local-mark">本地</span><ChevronDown size={12}/></button>
       <button ref={sizeButton} className="video-control" aria-label="视频画幅与清晰度" aria-haspopup="dialog" aria-expanded={menu==="size"} disabled={blocked} onClick={()=>toggleMenu("size")}>{ratio}<span className="video-control-dot">·</span>{size>=768?"768 原生":"480 试作"}<ChevronDown size={12}/></button>
       <span className="video-output-count" title="每次生成一个视频">1 个</span>
       <button ref={modeButton} className="video-control video-mode-control" aria-label="视频生成模式" aria-haspopup="dialog" aria-expanded={menu==="mode"} disabled={blocked||turbo} onClick={()=>toggleMenu("mode")}>{modeNames[mode]}<ChevronDown size={12}/></button>
@@ -250,7 +267,7 @@ export default function VideoComposer(props:Props){
       <button className="video-control video-icon-control" title="引用画布素材" disabled={blocked} onClick={()=>togglePicker("reference")}><AtSign size={17}/></button>
       <button className="video-control video-icon-control video-sound-control" aria-label="生成声音" aria-pressed={draft.audio!==false} title={draft.audio!==false?"生成声音已开启":"生成声音已关闭"} disabled={blocked} onClick={()=>{props.onBeginEdit();change({audio:draft.audio===false});}}><Music2 size={16}/>{draft.audio!==false&&<i/>}</button>
       <span className="video-control-spacer"/>
-      {active&&job?.can_cancel?<button className="video-control video-cancel" title={job.status==="unknown"?"结束视频任务跟踪":"取消视频任务"} disabled={busy} onClick={()=>void cancel()}><Square size={17}/></button>:<button className="video-submit" aria-label={draft.pending_submission?"重新确认视频提交":"生成视频"} title={draft.pending_submission?"使用同一请求编号恢复，避免重复生成":"生成视频 · Ctrl+Enter"} disabled={props.locked||busy||uploading||active||(!draft.pending_submission&&(!ready||!!invalid||!draft.prompt.trim()))} onClick={()=>void submit()}>{busy||active?<LoaderCircle className="spin" size={18}/>:<ArrowUp size={20}/>}</button>}
+      {active&&job?.can_cancel?<button className="video-control video-cancel" title={job.status==="unknown"?"结束视频任务跟踪":"取消视频任务"} disabled={busy} onClick={()=>void cancel()}><Square size={17}/></button>:<button className="video-submit" aria-label={draft.pending_submission?"重新确认视频提交":"生成视频"} title={draft.pending_submission?"使用同一请求编号恢复，避免重复生成":"生成视频 · Ctrl+Enter"} disabled={props.locked||busy||uploading||active||(!draft.pending_submission&&(!ready||!!invalid||!draft.prompt.trim()))} onClick={()=>void submit()}>{busy||active?<LoaderCircle className="spin" size={18}/>:<ArrowUp size={16}/>}<span>{active ? "生成中" : busy ? "正在提交" : draft.pending_submission ? "重试提交" : "生成视频"}</span></button>}
     </footer>
     {menu&&!blocked&&<VideoParameterPopover key={menu} anchor={menuAnchors[menu]} label={{model:"选择视频模型",size:"选择画幅与清晰度",mode:"选择视频生成模式",duration:"选择视频生成时长"}[menu]} width={menu==="duration"?380:menu==="mode"?250:320} onClose={()=>setMenu(null)}>
       {menu==="duration"&&<>
@@ -267,7 +284,7 @@ export default function VideoComposer(props:Props){
       </>}
       {menu==="mode"&&<><div className="video-popover-caption">生成方式</div><div role="radiogroup" aria-label="视频生成模式">{Object.entries(modeNames).map(([key,value])=><button className="video-mode-option" role="radio" aria-checked={mode===key} key={key} onClick={()=>{setMode(key as typeof mode);setMenu(null);modeButton.current?.focus();}}><Film size={16}/><span><strong>{value}</strong><small>{{text:"用文字描述镜头和声音",frames:"用图片控制开场与结束画面",reference:"参考图片、视频和声音"}[key]}</small></span>{mode===key&&<Check size={17}/>}</button>)}</div></>}
       {menu==="size"&&<><div className="video-popover-caption">画面比例</div><div className="video-ratio-options" role="radiogroup" aria-label="视频画幅">{["16:9","9:16","1:1"].map(value=><button role="radio" aria-checked={ratio===value} key={value} onClick={()=>{props.onBeginEdit();dimensions(value,size);}}><i style={{width:value==="9:16"?14:24,height:value==="16:9"?14:24}}/><span>{value}</span></button>)}</div><div className="video-popover-caption">清晰度</div><div className="video-resolution-options" role="radiogroup" aria-label="视频分辨率">{[480,768].map(value=><button role="radio" aria-checked={(size>=768?768:480)===value} key={value} onClick={()=>{props.onBeginEdit();dimensions(ratio,value);}}><span>{value} <small>{value===480?"试作":"原生"}</small></span>{(size>=768?768:480)===value&&<Check size={15}/>}</button>)}</div><p className="video-popover-footnote">{width} × {height} 像素 · 尺寸按模型要求对齐</p></>}
-      {menu==="model"&&<><div className="video-popover-caption">H3 执行流程</div>{(Object.keys(videoEngines) as VideoEngine[]).map(key=><button key={key} className="video-mode-option" role="radio" aria-checked={engine===key} disabled={key!=="native"&&!profile?.engines?.[key]?.ready||key==="director"&&(guides.length>0||exactFrames!==undefined)} onClick={()=>selectEngine(key)}><Film size={16}/><span><strong>{videoEngines[key].label}</strong><small>{key==="director"&&(guides.length>0||exactFrames!==undefined)?"切换前请移除定帧引导与精确采样帧数":videoEngines[key].description}</small></span>{engine===key&&<Check size={16}/>}</button>)}<p className="video-popover-footnote">{ready?"本地模型已就绪":"请先连接 ComfyUI 并检查模型"}</p><button className="video-manage-model" onClick={()=>{setMenu(null);setManaging(true);}}>管理工作流<Settings2 size={14}/></button></>}
+      {menu==="model"&&<><div className="video-popover-caption">H3 执行流程</div>{workflowChoices.map(choice=><button key={choice.id} className="video-mode-option" role="radio" aria-checked={selected?.id===choice.id} disabled={choice.engine!=="native"&&!profile?.engines?.[choice.engine]?.ready||choice.engine==="director"&&(guides.length>0||exactFrames!==undefined)} onClick={()=>selectEngine(choice.engine,choice.preset)}><Film size={16}/><span><strong>{choice.label}</strong><small>{choice.engine==="director"&&(guides.length>0||exactFrames!==undefined)?"切换前请移除定帧引导与精确采样帧数":choice.description}</small></span>{selected?.id===choice.id&&<Check size={16}/>}</button>)}<p className="video-popover-footnote">{ready?"本地模型已就绪":"请先连接 ComfyUI 并检查模型"}</p><button className="video-manage-model" onClick={()=>{setMenu(null);setManaging(true);}}>管理工作流<Settings2 size={14}/></button></>}
     </VideoParameterPopover>}
     <div className="video-status"><span>{width} × {height} · {h3Fps} fps · {invalidFrameCount?"帧数待校正":`${frameCount} 帧 · ${(frameCount/h3Fps).toFixed(2)} 秒`}</span><span>{job?generationStateLabels[job.status]:ready?"本地就绪":"本地未就绪"}</span></div>
     <GenerationProgress job={job} pending={!!draft.pending_submission} compact/>
@@ -280,6 +297,6 @@ export default function VideoComposer(props:Props){
     {advanced&&!turbo&&<div className="video-advanced video-quality-options"><label>参考图处理长边<StudioSelect aria-label="参考图处理长边" disabled={blocked} value={draft.video_options?.ref_image_size||"1024"} onChange={e=>change({video_options:{...draft.video_options,ref_image_size:e.target.value as NonNullable<GenerationDraft['video_options']>['ref_image_size']}})}>{['match','1024','1280','1536','max'].map(value=><option key={value} value={value}>{value==='match'?'跟随输出（节省显存）':value==='max'?'高保真（短边上限 2048）':value}</option>)}</StudioSelect></label><div className="video-parameter-grid"><label>采样器<StudioSelect aria-label="视频采样器" disabled={blocked} value={draft.video_options?.sampler||"res_multistep"} onChange={e=>change({video_options:{...draft.video_options,sampler:e.target.value as 'res_multistep'|'euler'}})}><option value="res_multistep">res_multistep</option><option value="euler">Euler</option></StudioSelect></label><label>调度器<StudioSelect aria-label="视频调度器" disabled={blocked} value={draft.video_options?.scheduler||"simple"} onChange={e=>change({video_options:{...draft.video_options,scheduler:e.target.value as 'simple'|'beta'|'normal'}})}>{['simple','beta','normal'].map(value=><option key={value}>{value}</option>)}</StudioSelect></label></div><button disabled={blocked} onClick={()=>{props.onBeginEdit();change({parameters:{...draft.parameters,cfg:1,steps:20},video_options:{...draft.video_options,sampler:'res_multistep',scheduler:'simple',ref_image_size:'1024'}});}}>恢复 H3 推荐采样：CFG 1 · 20 步</button><p>角色三视图先裁成单个视角，或先用图片创作生成镜头首帧，再使用首尾帧模式。Director 当前按单镜头运行，不会自动拆分长剧本。</p></div>}
     {editingReference&&<VideoReferenceEditor reference={editingReference} width={width} height={height} onClose={()=>setEditingReference(undefined)} onSave={ref=>{props.onBeginEdit();change({references:latest.current.references.map(item=>referenceId(item)===referenceId(ref)?ref:item)});}}/>}
     {renderReferencePreview([...refs,...guideRefs])}
-    {managing&&<VideoWorkflow initialEngine={engine} onClose={()=>setManaging(false)} onSaved={setProfile}/>}
+    {managing&&<VideoWorkflow initialEngine={engine} initialPreset={preset} onClose={()=>setManaging(false)} onSaved={setProfile}/>}
   </section>;
 }

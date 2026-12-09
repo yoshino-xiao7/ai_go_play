@@ -149,6 +149,7 @@ class H3Adapter:
         turbo_errors=video_turbo.environment_errors(catalog,video_turbo.MODELS,MODEL_FIELDS)
         return {**saved,"models":models,"catalog":options,"ready":not errors,"errors":errors,"profile_id":PROFILE_ID,
                 "video_options":VIDEO_OPTIONS,"pipeline_revision":2,"engines":{"native":{"ready":not errors,"errors":errors},"director":{"ready":not errors and not director_errors,"errors":errors+director_errors},"turbo":{"ready":not turbo_errors,"errors":turbo_errors}},
+                "turbo_presets":video_turbo.local_presets(self.store.root, catalog) if not turbo_errors else {},
                 "h3_guides_ready":GUIDE_NODE in catalog,
                 "modes":list(MODES),"limits":{"images":9,"videos":3,"audios":3,"total":12,"duration_min":4,"duration_max":15,
                                             "fps":FPS,"guides":MAX_GUIDES,"frame_count_min":FIRST_FRAME_COUNT,
@@ -162,19 +163,22 @@ class H3Adapter:
             raise DomainError(422,"所选 H3 流程尚未就绪。","video_not_ready",errors=engine["errors"])
         turbo=options["engine"]=="turbo"
         models=dict(video_turbo.MODELS) if turbo else status["models"]
-        return {"id":PROFILE_ID,"name":"MiniMax H3 · Turbo 8 步" if turbo else "MiniMax H3 · 本地音视频","mode":"video","models":models,"revision":status["revision"],"pipeline_revision":2,"video_options":options,"defaults":status["defaults"],"h3_guides_ready":status.get("h3_guides_ready",False),"bindings":{"seed":[{}]},"capabilities":{"min_images":1 if turbo else 0,"max_images":12},"output_nodes":["save"],"kind":"video"}
+        preset = video_turbo.resolve_preset(options, status)
+        name = preset["turbo_preset"]["name"] if preset else ("MiniMax H3 · Turbo 8 步" if turbo else "MiniMax H3 · 本地音视频")
+        return {**preset,"id":PROFILE_ID,"name":name,"mode":"video","models":models,"revision":status["revision"],"pipeline_revision":2,"video_options":options,"defaults":status["defaults"],"h3_guides_ready":status.get("h3_guides_ready",False),"bindings":{"seed":[{}]},"capabilities":{"min_images":1 if turbo else 0,"max_images":12},"output_nodes":["save"],"kind":"video"}
 
     def library_entry(self):
         return {**self.status(),"id":PROFILE_ID,"name":"MiniMax H3 · 本地音视频","kind":"video","mode":"video","builtin":True}
 
-    def template(self,mode,engine="native"):
+    def template(self,mode,engine="native",preset=None):
         if mode not in MODES:
             raise DomainError(422,"未知的视频模式。","video_parameters_invalid")
-        options=normalize_options({"engine":engine})
+        options=normalize_options({"engine":engine,"preset":preset})
         if engine=="turbo" and mode!="reference":
             raise DomainError(422,"Turbo 8 步使用全参考模式。","video_turbo_requires_reference")
         profile=self.status()
         models=dict(video_turbo.MODELS) if engine=="turbo" else {key:profile["models"].get(key) or f"<请选择 {key} 模型>" for key in MODEL_FIELDS}
+        snapshot = {"models": models, **video_turbo.resolve_preset(options, profile)}
         refs=[]
         if mode=="frames":
             refs=[{"version_id":role,"media_type":"image","role":role} for role in ("first_frame","last_frame")]
@@ -185,7 +189,7 @@ class H3Adapter:
                  "parameters":{k:defaults[k] for k in ("width","height","steps","cfg","seed")},"references":refs}
         request["parameters"]["seed"]=max(0,request["parameters"]["seed"])
         files={ref["version_id"]:"REPLACE_"+ref["version_id"]+{"image":".png","video":".mp4","audio":".wav"}[ref["media_type"]] for ref in refs}
-        result=self.build_graph({"id":"workflow-preview","request":request,"workflow_snapshot":{"models":models}},files)
+        result=self.build_graph({"id":"workflow-preview","request":request,"workflow_snapshot":snapshot},files)
         return {**result,"mode":mode,"revision":profile["revision"],"template":True,"placeholder_files":list(files.values())}
 
     def input_version(self,version_id):
@@ -262,6 +266,12 @@ class H3Adapter:
             raise DomainError(422, "ComfyUI 缺少 H3 定帧引导节点。", "video_guide_unavailable")
         if r.get("video_options",{}).get("engine")=="turbo":
             errors=video_turbo.environment_errors(catalog,m,MODEL_FIELDS)
+            preset = job["workflow_snapshot"].get("turbo_preset")
+            if preset:
+                loader = catalog.get("LoraLoaderModelOnly", {})
+                choices = loader.get("input", {}).get("required", {}).get("lora_name", [[]])[0]
+                if preset["lora_name"] not in choices:
+                    errors.append(f"缺少工作流 LoRA：{preset['lora_name']}")
             if errors:
                 raise DomainError(422,"任务快照中的 Turbo 节点或模型已不可用。","video_not_ready",errors=errors)
             return self.build_graph(job,files)
@@ -318,6 +328,13 @@ class H3Adapter:
             else:graph["condition"]["inputs"][f"ref_{'images' if kind=='image' else 'videos' if kind=='video' else 'audios'}.ref_{kind}_{n}"]=link
         if turbo:
             video_turbo.apply_sampling(graph,node,m,p["seed"])
+            if options.get("preset"):
+                preset = job["workflow_snapshot"].get("turbo_preset")
+                if not preset:
+                    raise DomainError(422, "任务缺少本地工作流快照。", "video_preset_unavailable")
+                graph["preset_lora"] = node("LoraLoaderModelOnly", model=["model", 0],
+                                            lora_name=preset["lora_name"], strength_model=preset["strength_model"])
+                graph["sage"]["inputs"]["model"] = ["preset_lora", 0]
         elif options["engine"]=="director":
             from .video_director import director_graph
             graph=director_graph(graph,r,options,length)
