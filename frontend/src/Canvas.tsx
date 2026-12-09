@@ -187,7 +187,7 @@ import {
   defaultSeedancePackage,
   SeedancePromptFields,
   type IncomingSeedanceRef,
-  type SeedancePackage,
+  type StoredSeedancePackage,
 } from "./SeedancePromptCard";
 import {
   defaultSeedreamPackage,
@@ -211,7 +211,7 @@ type CanvasData = Record<string, unknown> & {
   image_history?: ImageHistoryItem[];
   subject?: SubjectSnapshot;
   camera_motion?: CameraMotion;
-  seedance_package?: SeedancePackage;
+  seedance_package?: StoredSeedancePackage;
   seedream_package?: StoredSeedreamPackage;
   frame_comparison?: FrameComparisonLink;
 };
@@ -841,14 +841,13 @@ const CameraMotionNode = memo(function CameraMotionNode(props: NodeProps<CanvasN
 
 const SeedancePromptNode = memo(function SeedancePromptNode(props: NodeProps<CanvasNode>) {
   const actions = useContext(Actions)!;
-  const pkg = props.data.seedance_package ?? defaultSeedancePackage();
   const incomingRefs = actions.getSeedanceIncomingRefs(props.id);
   return (
     <NodeChrome {...props} className="seedance-prompt-node">
       <NodeHeading id={props.id} data={props.data} icon={<Clapperboard size={15} />} fallback="即梦动画提示词卡" />
       <SeedancePromptFields
         projectId={actions.projectId}
-        value={pkg}
+        value={props.data.seedance_package}
         locked={props.data.locked}
         incomingRefs={incomingRefs}
         onAssetsChange={actions.onAssetsChange}
