@@ -357,6 +357,7 @@ def external_launcher(directory, port):
         "import subprocess,sys,time; subprocess.run([sys.executable,'-s','main.py','--port',sys.argv[1]]); time.sleep(120)",
         str(port),
     ], cwd=directory, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=dict(os.environ, PYTHONIOENCODING="utf-8"),
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     root = psutil.Process(launcher.pid)
     try:
