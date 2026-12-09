@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import base64
 from contextlib import contextmanager
+import errno
 import os
 from pathlib import Path
 import socket
@@ -599,6 +600,69 @@ def test_log_tail_strips_ansi_without_changing_disk(manager):
     assert result["lines"] == ["[INFO] 中文日志", "last"]
     assert result["truncated"]
     assert path.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows WpSystem isolation")
+def test_managed_comfy_logs_are_written_outside_wpsystem(tmp_path, installation, monkeypatch):
+    local_appdata = tmp_path / "LocalAppData"
+    monkeypatch.setenv("LOCALAPPDATA", str(local_appdata))
+    config = tmp_path / "WpSystem" / "Manju" / "config.json"
+    legacy = config.with_suffix(".comfy")
+    settings = {"installation_path": str(installation.resolve()), "port": free_port()}
+    comfy._write_json(legacy / "settings.json", settings)
+    controller = ComfyManager(config)
+    try:
+        assert controller.settings == settings
+        assert json.loads(controller.settings_path.read_text(encoding="utf-8")) == settings
+        controller.start()
+        wait_status(controller, "running")
+        logs = controller.logs()
+        path = Path(logs["path"])
+        assert path.is_relative_to(local_appdata / "Manju" / "run" / "comfy")
+        assert path.parent == controller.directory / "logs"
+        assert path == Path(controller.record["log_path"])
+        assert "测试服务启动" in logs["lines"]
+        assert controller.process_path.is_file()
+        assert not controller.legacy_log_directory.exists()
+    finally:
+        if controller._owned_processes():
+            controller._stop_worker()
+        controller.close()
+
+
+def test_inaccessible_legacy_log_uses_owned_engine_and_retains_last_snapshot(manager, tmp_path, monkeypatch):
+    manager.log_directory = tmp_path / "plain-logs"
+    legacy = manager.legacy_log_directory / "comfy-old.log"
+    legacy.parent.mkdir()
+    legacy.write_text("original\n", encoding="utf-8")
+    manager.record["log_path"] = str(legacy)
+    open_path = Path.open
+
+    def open_log(path, mode="r", *args, **kwargs):
+        if path == legacy and mode == "rb":
+            raise OSError(errno.EINVAL, "APPX log cannot be opened", str(path))
+        return open_path(path, mode, *args, **kwargs)
+
+    owned = True
+    requested = []
+    text = "start\n\x1b[32m测试日志\x1b[0m\n"
+
+    def read_engine_log(url):
+        requested.append(url)
+        return httpx.Response(200, json=text, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(Path, "open", open_log)
+    monkeypatch.setattr(manager, "_owns_listener", lambda processes, port: owned)
+    monkeypatch.setattr(manager.client, "get", read_engine_log)
+    snapshot = manager.log_directory / legacy.name
+    logs = manager.logs(limit=1)
+    assert logs == {"lines": ["测试日志"], "path": str(snapshot), "truncated": True}
+    assert snapshot.read_bytes().decode("utf-8") == text
+    assert legacy.read_text(encoding="utf-8") == "original\n"
+
+    owned = False
+    assert manager.logs(limit=1) == logs
+    assert requested == [f"http://127.0.0.1:{manager.port}/internal/logs"]
 
 
 @pytest.mark.parametrize("redirect", ["parent", "runtime"])

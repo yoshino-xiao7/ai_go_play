@@ -14,6 +14,8 @@
 
 日志位于 `%LOCALAPPDATA%\Manju\run` 和 `.manju\bootstrap\logs`。浏览器草稿用于恢复，不等于完整备份。
 
+如果 Windows 工作台配置位于 `WpSystem`，ComfyUI 托管记录和新会话日志会保存在 `%LOCALAPPDATA%\Manju\run\comfy` 下按配置区分的目录。仍在运行的旧会话遇到日志文件无法读取时，工作台从该进程获取近期日志，并在新目录保存最近一次读取的内容。
+
 ## 备份与升级
 
 推荐空闲时正常退出，再复制整套资料库和对应配置到独立位置。不能只复制正在写入的 library.sqlite 而遗漏 WAL 和媒体；在线快照使用 SQLite backup API，并设计媒体一致性方案。

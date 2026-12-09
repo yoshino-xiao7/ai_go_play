@@ -23,6 +23,7 @@ from .store import DomainError, now
 
 INSTANCE_VARIABLE = "MANJU_COMFY_INSTANCE"
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+LOG_TAIL_BYTES = 256 * 1024
 LOOPBACK_PEERS = {ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::ffff:127.0.0.1")}
 SKIP_SCAN_DIRECTORIES = {"models", "node_modules", ".git", ".venv", "venv", "python_embeded", "python_embedded", "site-packages", "windows", "program files", "program files (x86)", "$recycle.bin", "system volume information"}
 
@@ -240,10 +241,15 @@ def _external_token(identity: dict, port: int) -> str:
 class ComfyManager:
     def __init__(self, bootstrap_config: Path):
         parent = bootstrap_config.parent.expanduser()
-        parent.mkdir(parents=True, exist_ok=True)
-        directory = parent.resolve() / (bootstrap_config.stem + ".comfy")
-        directory.mkdir(parents=True, exist_ok=True)
-        self.directory = directory.resolve()
+        self.legacy_directory = (parent.resolve() / (bootstrap_config.stem + ".comfy")).resolve()
+        self.directory = self.legacy_directory
+        if os.name == "nt" and any(part.casefold() == "wpsystem" for part in self.legacy_directory.parts):
+            local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+            config_key = hashlib.sha256(os.fsencode(os.path.normcase(self.legacy_directory))).hexdigest()[:16]
+            self.directory = (local / "Manju" / "run" / "comfy" / config_key).resolve()
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.legacy_log_directory = self.legacy_directory / "logs"
+        self.log_directory = self.directory / "logs"
         self.settings_path = self.directory / "settings.json"
         self.process_path = self.directory / "process.json"
         self.lock = threading.RLock()
@@ -257,12 +263,21 @@ class ComfyManager:
         self.external_stopping = None
         self.external_stop_error = None
         try:
-            self.settings = _read_json(self.settings_path)
-            self.record = _read_json(self.process_path)
+            self.settings = self._read_runtime_json(self.settings_path)
+            self.record = self._read_runtime_json(self.process_path)
         except DomainError as error:
             self.settings, self.record = {}, {}
             self.config_error = str(error)
         self.client = httpx.Client(timeout=httpx.Timeout(0.7), trust_env=False, follow_redirects=False)
+
+    def _read_runtime_json(self, path: Path) -> dict:
+        if self.directory != self.legacy_directory and not path.exists():
+            legacy_path = self.legacy_directory / path.name
+            if legacy_path.is_file():
+                value = _read_json(legacy_path)
+                _write_json(path, value)
+                return value
+        return _read_json(path)
 
     def start_monitor(self) -> None:
         with self.lock:
@@ -524,14 +539,15 @@ class ComfyManager:
                     raise DomainError(409, f"端口 {self.port} 无法使用，请选择其他端口。", "comfy_port_conflict") from error
             installation = state["installation"]
             token = uuid.uuid4().hex
-            log_directory = self.directory / "logs"
-            log_directory.mkdir(parents=True, exist_ok=True)
-            log_path = log_directory / f"comfy-{time.strftime('%Y%m%d-%H%M%S')}-{token[:8]}.log"
+            self.log_directory.mkdir(parents=True, exist_ok=True)
+            log_path = self.log_directory / f"comfy-{time.strftime('%Y%m%d-%H%M%S')}-{token[:8]}.log"
             command = [installation["python_path"], "-s", "-u", str(Path(installation["comfy_path"]) / "main.py")]
             if installation["kind"] == "portable":
                 command.append("--windows-standalone-build")
             command.extend(["--listen", "127.0.0.1", "--port", str(self.port), "--disable-auto-launch"])
             model_paths = self.directory / 'ai-go-play-model-paths.yaml'
+            if not model_paths.is_file():
+                model_paths = self.legacy_directory / model_paths.name
             if model_paths.is_file():
                 command.extend(['--extra-model-paths-config', str(model_paths)])
             environment = os.environ.copy()
@@ -679,15 +695,59 @@ class ComfyManager:
         if not path_value:
             return {"lines": [], "path": None, "truncated": False}
         path = Path(path_value).resolve()
-        if not path.is_relative_to((self.directory / "logs").resolve()):
+        log_directory = self.log_directory.resolve()
+        legacy_directory = self.legacy_log_directory.resolve()
+        if not path.is_relative_to(log_directory) and not path.is_relative_to(legacy_directory):
             raise DomainError(409, "保存的日志路径无效。", "comfy_log_path_invalid")
+        try:
+            return self._log_tail(path, limit)
+        except OSError:
+            if log_directory == legacy_directory or not path.is_relative_to(legacy_directory):
+                raise
+        snapshot = self._legacy_log_snapshot(path_value, log_directory, path.name)
+        return self._log_tail(snapshot, limit, partial=True)
+
+    @staticmethod
+    def _log_tail(path: Path, limit: int, *, partial: bool = False) -> dict:
         if not path.is_file():
             return {"lines": [], "path": str(path), "truncated": False}
         with path.open("rb") as stream:
-            size = stream.seek(0, 2)
-            stream.seek(max(0, size - 256 * 1024))
-            text = stream.read().decode("utf-8", errors="replace")
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - LOG_TAIL_BYTES))
+            text = stream.read(LOG_TAIL_BYTES).decode("utf-8", errors="replace")
         lines = ANSI_ESCAPE.sub("", text).splitlines()
-        if size > 256 * 1024 and lines:
+        if size > LOG_TAIL_BYTES and lines:
             lines = lines[1:]
-        return {"lines": lines[-limit:], "path": str(path), "truncated": size > 256 * 1024 or len(lines) > limit}
+        return {"lines": lines[-limit:], "path": str(path),
+                "truncated": partial or size > LOG_TAIL_BYTES or len(lines) > limit}
+
+    def _legacy_log_snapshot(self, record_path: str, directory: Path, name: str) -> Path:
+        # A running process keeps the original stdout handle. Its own log buffer
+        # can supply recent entries without replacing the process or its log file.
+        snapshot = (directory / name).resolve()
+        if not snapshot.is_relative_to(directory):
+            raise DomainError(409, "保存的日志路径无效。", "comfy_log_path_invalid")
+        with self.lock:
+            if record_path == self.record.get("log_path") and self._owns_listener(self._owned_processes(), self.port):
+                try:
+                    response = self.client.get(f"http://127.0.0.1:{self.port}/internal/logs")
+                    response.raise_for_status()
+                    text = response.json()
+                except (httpx.HTTPError, ValueError):
+                    text = None
+                if isinstance(text, str) and text:
+                    data = text.encode("utf-8", errors="replace")
+                    if len(data) > LOG_TAIL_BYTES:
+                        tail = data[-LOG_TAIL_BYTES:]
+                        data = tail.partition(b"\n")[2] or tail
+                    if not snapshot.is_file() or snapshot.read_bytes() != data:
+                        snapshot.parent.mkdir(parents=True, exist_ok=True)
+                        temporary = snapshot.with_suffix(f".{uuid.uuid4().hex}.tmp")
+                        try:
+                            temporary.write_bytes(data)
+                            temporary.replace(snapshot)
+                        finally:
+                            temporary.unlink(missing_ok=True)
+            if not snapshot.is_file():
+                raise DomainError(500, "旧日志位于 Windows 受保护目录，当前无法获取 ComfyUI 的近期日志。", "comfy_log_unavailable")
+        return snapshot
