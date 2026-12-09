@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -88,6 +88,15 @@ export type SeedreamPackage = {
   review_verdict: SeedreamVerdict;
   attribution_layer: SeedreamAttribution;
   review_notes: string;
+};
+
+type StoredSeedreamReference = Partial<Omit<SeedreamReference, "version_id">> & {
+  version_id?: string | null;
+};
+
+export type StoredSeedreamPackage = Partial<Omit<SeedreamPackage, "references" | "seedance_handoff">> & {
+  references?: StoredSeedreamReference[] | null;
+  seedance_handoff?: Partial<SeedreamPackage["seedance_handoff"]> | null;
 };
 
 export type IncomingSeedreamRef = {
@@ -191,14 +200,40 @@ export function defaultSeedreamPackage(taskType: SeedreamTaskType = "seedance_fi
 
 type Props = {
   projectId: string;
-  value: SeedreamPackage;
+  value?: StoredSeedreamPackage;
   locked?: boolean;
   incomingRefs: IncomingSeedreamRef[];
   onChange: (next: SeedreamPackage) => void;
   onAssetsChange?: () => void;
 };
 
-export function SeedreamPromptFields({ projectId, value, locked, incomingRefs, onChange, onAssetsChange }: Props) {
+export function SeedreamPromptFields({ projectId, value: storedValue, locked, incomingRefs, onChange, onAssetsChange }: Props) {
+  const value = useMemo<SeedreamPackage>(() => {
+    const defaults = defaultSeedreamPackage(storedValue?.task_type);
+    if (!storedValue) return defaults;
+
+    const handoff = storedValue.seedance_handoff;
+    const isEdit = defaults.task_type === "local_edit" || defaults.task_type === "seedance_last_frame";
+    return {
+      ...defaults,
+      ...storedValue,
+      seedance_handoff: {
+        ...handoff,
+        role: handoff?.role ?? defaults.seedance_handoff.role,
+        target_seedance_node_id: handoff?.target_seedance_node_id ?? defaults.seedance_handoff.target_seedance_node_id,
+      },
+      references: (storedValue.references ?? []).map((ref, index) => ({
+        ...ref,
+        slot: ref.slot ?? `图${index + 1}`,
+        version_id: ref.version_id ?? "",
+        title: ref.title ?? "",
+        role: ref.role ?? (isEdit && index === 0 ? "edit_source" : "scene_base"),
+        preserve: ref.preserve ?? [],
+        do_not_inherit: ref.do_not_inherit ?? [],
+      })),
+    };
+  }, [storedValue]);
+
   const [copied, setCopied] = useState(false);
   const [lint, setLint] = useState<SeedreamLintReport | null>(null);
   const [linting, setLinting] = useState(false);

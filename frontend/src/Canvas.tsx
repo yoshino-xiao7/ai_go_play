@@ -193,7 +193,7 @@ import {
   defaultSeedreamPackage,
   SeedreamPromptFields,
   type IncomingSeedreamRef,
-  type SeedreamPackage,
+  type StoredSeedreamPackage,
 } from "./SeedreamPromptCard";
 
 type CanvasData = Record<string, unknown> & {
@@ -212,7 +212,7 @@ type CanvasData = Record<string, unknown> & {
   subject?: SubjectSnapshot;
   camera_motion?: CameraMotion;
   seedance_package?: SeedancePackage;
-  seedream_package?: SeedreamPackage;
+  seedream_package?: StoredSeedreamPackage;
   frame_comparison?: FrameComparisonLink;
 };
 type CanvasNode = Node<CanvasData>;
@@ -863,14 +863,13 @@ const SeedancePromptNode = memo(function SeedancePromptNode(props: NodeProps<Can
 
 const SeedreamPromptNode = memo(function SeedreamPromptNode(props: NodeProps<CanvasNode>) {
   const actions = useContext(Actions)!;
-  const pkg = props.data.seedream_package ?? defaultSeedreamPackage();
   const incomingRefs = actions.getSeedreamIncomingRefs(props.id);
   return (
     <NodeChrome {...props} className="seedance-prompt-node seedream-prompt-node">
       <NodeHeading id={props.id} data={props.data} icon={<Brush size={15} />} fallback="Seedream 5.5 生图导演卡" />
       <SeedreamPromptFields
         projectId={actions.projectId}
-        value={pkg}
+        value={props.data.seedream_package}
         locked={props.data.locked}
         incomingRefs={incomingRefs}
         onAssetsChange={actions.onAssetsChange}
