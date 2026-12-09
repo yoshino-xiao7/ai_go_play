@@ -1,8 +1,8 @@
 import StudioSelect from "./StudioSelect";
-import ExitApplication from "./ExitApplication";
 import { useRightButtonPan } from "./useRightButtonPan";
 import ImageViewer from "./ImageViewer";
 import ImageVersionComparison from "./ImageVersionComparison";
+import CanvasCardControls from "./CanvasCardControls";
 import {
   createContext,
   memo,
@@ -18,16 +18,17 @@ import {
   ReactFlowProvider,
   Background,
   BackgroundVariant,
+  MiniMap,
   Handle,
   Position,
   NodeResizer,
   ConnectionLineType,
   SelectionMode,
-  applyNodeChanges,
   applyEdgeChanges,
   addEdge,
   reconnectEdge,
   useReactFlow,
+  useKeyPress,
   useStore,
   useNodeConnections,
 } from "@xyflow/react";
@@ -38,11 +39,22 @@ import type {
   NodeChange,
   EdgeChange,
   Connection,
+  NodeMouseHandler,
+  EdgeMouseHandler,
+  IsValidConnection,
+  OnConnectEnd,
+  OnMove,
+  OnMoveStart,
   Viewport,
 } from "@xyflow/react";
 import {
   ArrowLeft,
-  BookOpen,
+  Map as MapIcon,
+  Clapperboard,
+  ChevronUp,
+  History,
+  Mic,
+  Workflow as WorkflowIcon,
   Brush,
   Check,
   CircuitBoard,
@@ -54,6 +66,7 @@ import {
   ClipboardPaste,
   Download,
   Expand,
+  Eye,
   FastForward,
   FolderOpen,
   FolderInput,
@@ -72,7 +85,6 @@ import {
   Plus,
   Redo2,
   Search,
-  Share2,
   Scaling,
   ListChecks,
   Sparkles,
@@ -105,7 +117,7 @@ import {
 } from "lucide-react";
 import { api, uploadAsset, mediaUrl } from "./api";
 import type { Asset, AssetVersion, Project } from "./types";
-import { Confirm } from "./ui";
+import { Confirm, ErrorBoundary, Loading } from "./ui";
 import CanvasContextMenu from "./CanvasContextMenu";
 import type { CanvasMenuItem } from "./CanvasContextMenu";
 import { parseClipboardText, readCanvasClipboard } from "./clipboardHelpers";
@@ -142,23 +154,47 @@ import VideoComposer, { defaultVideoDraft } from "./VideoComposer";
 import VideoEnhanceComposer, { defaultVideoEnhanceDraft, videoEnhanceLabels } from "./VideoEnhanceComposer";
 import VideoViewer from "./VideoViewer";
 import CanvasVideoPlayer from "./CanvasVideoPlayer";
-import CanvasConnectionEdge from "./CanvasConnectionEdge";
+import { CanvasNearbyPreviews, CanvasPosterImage } from "./CanvasNearbyPreviews";
+import CanvasConnectionEdge, { CanvasEdgeViewport } from "./CanvasConnectionEdge";
 import {GenerationProgress, useGenerationJob} from "./GenerationProgress";
 import { isVideoEnhanceWorkflow, VIDEO_INTERPOLATE_WORKFLOW, VIDEO_UPSCALE_WORKFLOW, VIDEO_WATERMARK_WORKFLOW } from "./generationTypes";
 import type {
   GenerationDraft,
+  GenerationJob,
   ImageHistoryItem,
   ImageReference,
   VideoEnhanceWorkflow,
 } from "./generationTypes";
-import "@xyflow/react/dist/style.css";
-import "./canvas.css";
-import "./review-experience.css";
+import GenerationRounds from "./GenerationRounds";
+import { draftFromRound } from "./roundSnapshots";
+import { takeDraftIntent } from "./draftIntent";
+import type { Workflow, WorkflowMode } from "./workflowTypes";
+import { createPortal } from "react-dom";
+import { isLightPalette, usePalette } from "./design/appearance";
+import type { CanvasView } from "./shell/Studio";
+import { clearRoundsIntent, takeRoundsIntent } from "./shell/roundsIntent";
+import { registerCanvasFlush } from "./shell/canvasBridge";
+import { useShellSlots } from "./shell/slots";
+import { useLayer } from "./shell/layers";
+import type { CanvasCommand } from "./shell/canvasBridge";
 import { cameraMotionRole, canConnectCameraMotion, canReference, edgeLocked, edgeRole, reconcileReferences, resolveVideoEnhanceInput } from "./canvasReferences";
+import { applyCanvasNodeChanges, canvasNodeLayers, indexCanvasNodes, projectCanvasGeometry, type CanvasNodeSet } from "./canvasNodeGeometry";
 import { CameraMotionFields, CameraMotionPicker, cameraMotionLabel, cameraPresets } from "./CameraMotion";
 import type { CameraMotion } from "./CameraMotion";
 import FrameComparison from "./FrameComparison";
 import type { FrameComparisonLink, FrameComparisonSources } from "./FrameComparison";
+import {
+  defaultSeedancePackage,
+  SeedancePromptFields,
+  type IncomingSeedanceRef,
+  type SeedancePackage,
+} from "./SeedancePromptCard";
+import {
+  defaultSeedreamPackage,
+  SeedreamPromptFields,
+  type IncomingSeedreamRef,
+  type StoredSeedreamPackage,
+} from "./SeedreamPromptCard";
 
 type CanvasData = Record<string, unknown> & {
   title?: string;
@@ -175,6 +211,8 @@ type CanvasData = Record<string, unknown> & {
   image_history?: ImageHistoryItem[];
   subject?: SubjectSnapshot;
   camera_motion?: CameraMotion;
+  seedance_package?: SeedancePackage;
+  seedream_package?: StoredSeedreamPackage;
   frame_comparison?: FrameComparisonLink;
 };
 type CanvasNode = Node<CanvasData>;
@@ -223,17 +261,22 @@ type CanvasProps = {
   onAssetsChange: () => void;
   onOpenComfy: () => void;
   onOpenTasks: () => void;
-  guideEnabled: boolean;
-  onCloseGuide: () => void;
+  /** Which project view the shell route asks for; the canvas stays mounted underneath. */
+  view: CanvasView;
+  onCloseView: () => void;
 };
 type CanvasActions = {
   projectId: string;
   flushCanvas: () => Promise<void>;
   getCanvasMedia: () => SubjectMediaCandidate[];
+  getSeedanceIncomingRefs: (nodeId: string) => IncomingSeedanceRef[];
+  getSeedreamIncomingRefs: (nodeId: string) => IncomingSeedreamRef[];
+  onAssetsChange: () => void;
   preview: (versionId: string) => void;
   compareFrames: (link: FrameComparisonLink) => void;
   updateSubject: (id: string, snapshot: SubjectSnapshot) => void;
-  selectNode: (id: string) => void;
+  openMedia: (nodeId: string, versionId: string) => void;
+  previewingNode?: string;
   beginEdit: () => void;
   updateData: (id: string, patch: Partial<CanvasData>) => void;
   toggleGroup: (id: string) => void;
@@ -243,6 +286,23 @@ type CanvasActions = {
 const Actions = createContext<CanvasActions | null>(null);
 const MediaRevisions = createContext<Record<string, number>>({});
 const initialViewport = { x: 80, y: 70, zoom: 1 };
+// Keep previews mounted across short trips outside the viewport on ordinary canvases.
+const maxUnculledNodes = 200;
+const maxUnculledEdges = 400;
+const defaultEdgeOptions = {
+  type: "default",
+  interactionWidth: 24,
+  labelStyle: { fontSize: 11.5, fontWeight: 550 },
+  labelBgPadding: [8, 4] as [number, number],
+  labelBgBorderRadius: 999,
+};
+const connectionLineStyle = { stroke: "var(--accent)", strokeWidth: 2.2 };
+const flowProOptions = { hideAttribution: true };
+const middleButtonPan = [1];
+const multiSelectionKeys = ["Shift", "Control", "Meta"];
+const compactCanvasQuery = "(max-width: 1180px)";
+const minimapNodeClass = (node: CanvasNode) =>
+  node.data.kind === "image" || node.data.kind === "video" ? "is-media" : "is-plain";
 const assetDragType = "application/x-manju-asset";
 const uid = () => crypto.randomUUID();
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -308,6 +368,7 @@ function dimensions(node: CanvasNode) {
 function absolutePosition(
   node: CanvasNode,
   nodes: CanvasNode[],
+  indexById?: ReadonlyMap<string, number>,
 ): { x: number; y: number } {
   let x = node.position.x;
   let y = node.position.y;
@@ -315,7 +376,9 @@ function absolutePosition(
   const visited = new Set([node.id]);
   while (parentId && !visited.has(parentId)) {
     visited.add(parentId);
-    const parent = nodes.find((item) => item.id === parentId);
+    const parent: CanvasNode | undefined = indexById
+      ? nodes[indexById.get(parentId)!]
+      : nodes.find((item) => item.id === parentId);
     if (!parent) break;
     x += parent.position.x;
     y += parent.position.y;
@@ -349,6 +412,7 @@ function NodeChrome({
   const actions = useContext(Actions)!;
   const subject = !!data.subject;
   const cameraMotion = !!data.camera_motion;
+  const seedancePrompt = !!data.seedance_package || !!data.seedream_package;
   const incoming = useNodeConnections({ handleType: "target" });
   const outgoing = useNodeConnections({ handleType: "source" });
   return (
@@ -357,8 +421,8 @@ function NodeChrome({
     >
       <NodeResizer
         isVisible={selected && !data.locked && !data.collapsed}
-        minWidth={subject || cameraMotion ? 260 : 150}
-        minHeight={subject ? 400 : cameraMotion ? 160 : 90}
+        minWidth={seedancePrompt ? 380 : subject || cameraMotion ? 260 : 150}
+        minHeight={seedancePrompt ? 360 : subject ? 400 : cameraMotion ? 160 : 90}
         onResizeStart={actions.resizeStart}
         onResizeEnd={actions.resizeEnd}
       />
@@ -470,6 +534,16 @@ function NodeHeading({
   );
 }
 
+function mediaHistoryFor(data: CanvasData) {
+  const history = (data.image_history || []).filter(
+    (item, index, items) => items.findIndex(other => other.version_id === item.version_id) === index,
+  );
+  if (data.asset_version_id && !history.some(item => item.version_id === data.asset_version_id)) {
+    history.push({ version_id: data.asset_version_id });
+  }
+  return history;
+}
+
 const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
   const { data } = props;
   const comparison = data.frame_comparison;
@@ -479,22 +553,17 @@ const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
   );
   const actions = useContext(Actions)!;
   const [showHistory, setShowHistory] = useState(false);
-  const videoVersionsButton = useRef<HTMLButtonElement>(null);
+  const mediaVersionsButton = useRef<HTMLButtonElement>(null);
   const [previewVersion,setPreviewVersion]=useState<string>();
-  const [largePreview,setLargePreview]=useState<string>();
+  const previewOpen = actions.previewingNode === props.id;
+  const openPreview = (versionId: string) => {
+    setPlaying(false);
+    actions.openMedia(props.id, versionId);
+  };
   const [playing,setPlaying]=useState(false);
   useEffect(()=>{if(!props.selected)setPlaying(false);},[props.selected]);
-  const imageHistory = (data.image_history || []).filter(
-    (item, index, items) =>
-      items.findIndex((other) => other.version_id === item.version_id) ===
-      index,
-  );
-  if (
-    (["image","video","audio"].includes(data.kind||"")) &&
-    data.asset_version_id &&
-    !imageHistory.some((item) => item.version_id === data.asset_version_id)
-  )
-    imageHistory.push({ version_id: data.asset_version_id });
+  useEffect(() => { if (previewOpen) setPlaying(false); }, [previewOpen]);
+  const imageHistory = mediaHistoryFor(data);
   const latestResult = imageHistory.at(-1);
   const adoptedIndex = imageHistory.findIndex((item) => item.version_id === data.asset_version_id);
   const previousImageVersion = data.kind === "image" && data.asset_version_id
@@ -528,15 +597,14 @@ const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
   const isVideo = data.kind === "video";
   const overlayHistory = isVideo && (props.height ?? 214) >= 170;
   const compactVideo = isVideo && (!overlayHistory || (props.width ?? 264) < 230);
-  const showMediaHistory = imageHistory.length > 1 &&
-    ((isVideo && showHistory) || (data.kind === "audio" && props.selected));
+  const showMediaHistory = imageHistory.length > 1 && showHistory && (isVideo || data.kind === "audio");
   const mediaHistory = showMediaHistory && <div className={`video-history nodrag nopan nowheel ${isVideo ? "canvas-video-history" : ""} ${overlayHistory ? "canvas-video-history-overlay" : ""}`} aria-label={isVideo ? "视频版本" : "配音版本"}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onDoubleClick={event => event.stopPropagation()} onKeyDown={event => {
       event.stopPropagation();
-      if (event.key === "Escape" && isVideo) {
+      if (event.key === "Escape") {
         setShowHistory(false);
-        videoVersionsButton.current?.focus();
+        mediaVersionsButton.current?.focus();
       }
     }}>
     {imageHistory.map((item, index) => {
@@ -547,7 +615,7 @@ const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
         <button className={previewing || (!isVideo && current) ? "adopted" : ""} aria-pressed={isVideo ? previewing : undefined}
           title={`预览${isVideo ? "视频" : "配音"}版本 ${index + 1}`} onClick={() => {
             if (isVideo) setPreviewVersion(item.version_id);
-            else { setPlaying(false); setLargePreview(item.version_id); }
+            else openPreview(item.version_id);
           }}>
           <img src={mediaUrl(item.version_id, isVideo ? "thumbnail" : "waveform")} alt={`媒体版本 ${index + 1}`} draggable={false} />
           {isVideo ? <span><strong>版本 {index + 1}</strong><small>{status}</small></span> : <span>{status}</span>}
@@ -570,38 +638,40 @@ const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
       </div>
       <div
         className={`media-node-poster ${data.kind === "audio" ? "audio-poster" : ""} ${compactVideo ? "compact-video-poster" : ""} ${!data.asset_version_id && data.generation ? "generation-draft-poster" : ""}`}
-        onDoubleClick={event=>{if((["image","video","audio"].includes(data.kind||"")) && visibleVersion){event.stopPropagation();setPlaying(false);setLargePreview(visibleVersion);}}}
+        onDoubleClick={event => {
+          if (!visibleVersion) return;
+          event.stopPropagation();
+          openPreview(visibleVersion);
+        }}
       >
         {data.kind === "image" && visibleVersion && (
           <button
             type="button"
-            className={`media-open-image nodrag nopan${imageHistory.length > 1 ? " has-versions" : ""}`}
-            aria-label={imageHistory.length > 1 ? `预览图片版本，共 ${imageHistory.length} 张` : "查看大图"}
-            title={imageHistory.length > 1 ? "查看图片版本" : "查看原图"}
+            className="media-open-image nodrag nopan"
+            aria-label={imageHistory.length > 1 ? `预览图片版本，共 ${imageHistory.length} 张` : "预览原图"}
+            title={imageHistory.length > 1 ? "查看图片版本" : "预览原图"}
             onPointerDown={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
-              setLargePreview(latestResult?.candidate ? latestResult.version_id : visibleVersion);
+              openPreview(latestResult?.candidate ? latestResult.version_id : visibleVersion);
             }}
           >
-            {imageHistory.length > 1 ? `预览版本 · ${imageHistory.length}` : "查看大图"}
+            {imageHistory.length > 1 ? `预览版本 · ${imageHistory.length}` : "预览原图"}
           </button>
         )}
         {isVideo && visibleVersion ? (
           <CanvasVideoPlayer key={visibleVersion} versionId={visibleVersion} selected={!!props.selected}
-            previewOpen={!!largePreview} onOpen={() => setLargePreview(visibleVersion)}
+            previewOpen={previewOpen} onOpen={() => openPreview(visibleVersion)}
             onCompare={comparison && (() => actions.compareFrames(comparison))} />
         ) : data.kind==="audio" && playing && visibleVersion ? <audio className="inline-audio nodrag nopan nowheel" src={mediaUrl(visibleVersion,"original")} autoPlay controls preload="metadata" onPointerDown={e=>e.stopPropagation()}/> : data.asset_version_id && !failed ? (
-          <img
+          <CanvasPosterImage
             src={`${mediaUrl(visibleVersion || data.asset_version_id, imageVariant)}&refresh=${mediaRevision}`}
-            loading="lazy"
-            decoding="async"
+            poster={`${mediaUrl(visibleVersion || data.asset_version_id, data.kind === "audio" ? "waveform" : "thumbnail")}&refresh=${mediaRevision}`}
             className={
               data.kind === "audio" ? "audio-waveform-image" : undefined
             }
             alt={data.title || "媒体素材"}
-            draggable={false}
             onError={() => setFailed(true)}
           />
         ) : !data.asset_version_id && data.generation ? (
@@ -634,8 +704,8 @@ const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
           </span>
         )}
         {data.kind === "audio" && visibleVersion && !playing && <button className="poster-play nodrag nopan" title="试听配音" onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();setPlaying(true);}}>▶</button>}
-        {isVideo && visibleVersion && imageHistory.length > 1 && (
-          <button ref={videoVersionsButton} type="button" className="canvas-video-versions nodrag nopan" aria-label={`查看视频版本，共 ${imageHistory.length} 个`}
+        {(isVideo || data.kind === "audio") && visibleVersion && imageHistory.length > 1 && (
+          <button ref={mediaVersionsButton} type="button" className="canvas-video-versions nodrag nopan" aria-label={`查看${isVideo ? "视频" : "配音"}版本，共 ${imageHistory.length} 个`}
             aria-expanded={showHistory} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
             onKeyDown={event => {
               event.stopPropagation();
@@ -649,35 +719,6 @@ const MediaNode = memo(function MediaNode(props: NodeProps<CanvasNode>) {
         <GenerationProgress job={generationJob} pending={!!data.generation?.pending_submission}/>
       </div>
       {!overlayHistory && mediaHistory}
-      {largePreview && (data.kind === "video" || data.kind === "audio" ? (
-        <VideoViewer kind={data.kind} versionId={largePreview} versions={imageHistory.map((item) => item.version_id)} onClose={() => setLargePreview(undefined)} />
-      ) : (
-        <ImageViewer
-          versionId={largePreview}
-          versions={imageHistory.map((item) => item.version_id)}
-          onClose={() => setLargePreview(undefined)}
-          review={{
-            adopted: data.asset_version_id,
-            history: imageHistory,
-            locked: data.locked,
-            onAdopt: adopt,
-            onContinue: (id) => {
-              if (data.locked) return;
-              actions.beginEdit();
-              actions.updateData(props.id, {
-                generation: { ...defaultGenerationDraft(true), ...data.generation, mode: "edit", workflow_id: undefined, edit_base_version_id: id },
-              });
-              actions.selectNode(props.id);
-              setLargePreview(undefined);
-            },
-            onDiscard: (id) => {
-              if (data.locked) return;
-              actions.beginEdit();
-              actions.updateData(props.id, { image_history: imageHistory.filter((item) => item.version_id !== id) });
-            },
-          }}
-        />
-      ))}
     </NodeChrome>
   );
 });
@@ -798,6 +839,49 @@ const CameraMotionNode = memo(function CameraMotionNode(props: NodeProps<CanvasN
   );
 });
 
+const SeedancePromptNode = memo(function SeedancePromptNode(props: NodeProps<CanvasNode>) {
+  const actions = useContext(Actions)!;
+  const pkg = props.data.seedance_package ?? defaultSeedancePackage();
+  const incomingRefs = actions.getSeedanceIncomingRefs(props.id);
+  return (
+    <NodeChrome {...props} className="seedance-prompt-node">
+      <NodeHeading id={props.id} data={props.data} icon={<Clapperboard size={15} />} fallback="即梦动画提示词卡" />
+      <SeedancePromptFields
+        projectId={actions.projectId}
+        value={pkg}
+        locked={props.data.locked}
+        incomingRefs={incomingRefs}
+        onAssetsChange={actions.onAssetsChange}
+        onChange={next => {
+          actions.beginEdit();
+          actions.updateData(props.id, { seedance_package: next });
+        }}
+      />
+    </NodeChrome>
+  );
+});
+
+const SeedreamPromptNode = memo(function SeedreamPromptNode(props: NodeProps<CanvasNode>) {
+  const actions = useContext(Actions)!;
+  const incomingRefs = actions.getSeedreamIncomingRefs(props.id);
+  return (
+    <NodeChrome {...props} className="seedance-prompt-node seedream-prompt-node">
+      <NodeHeading id={props.id} data={props.data} icon={<Brush size={15} />} fallback="Seedream 5.5 生图导演卡" />
+      <SeedreamPromptFields
+        projectId={actions.projectId}
+        value={props.data.seedream_package}
+        locked={props.data.locked}
+        incomingRefs={incomingRefs}
+        onAssetsChange={actions.onAssetsChange}
+        onChange={next => {
+          actions.beginEdit();
+          actions.updateData(props.id, { seedream_package: next });
+        }}
+      />
+    </NodeChrome>
+  );
+});
+
 const nodeTypes = {
   media: MediaNode,
   subject: SubjectNode,
@@ -805,6 +889,8 @@ const nodeTypes = {
   group: GroupNode,
   frame: FrameNode,
   camera_motion: CameraMotionNode,
+  seedance_prompt: SeedancePromptNode,
+  seedream_prompt: SeedreamPromptNode,
 };
 const edgeTypes = { canvasConnection: CanvasConnectionEdge };
 
@@ -818,18 +904,34 @@ export default function Canvas(props: CanvasProps) {
 
 function CanvasEditor({
   project,
-  onBack,
   onProjectChange,
   onPreview,
   assetsRefresh,
   onAssetsChange,
   onOpenComfy,
   onOpenTasks,
-  guideEnabled,
-  onCloseGuide,
+  view,
+  onCloseView,
 }: CanvasProps) {
+  const guideEnabled = view === "guide";
+  const onCloseGuide = onCloseView;
+  // 剧本 and 时间线 are full views laid over this canvas. The canvas stays mounted (selection,
+  // viewport and undo history survive the round trip) but must not take a key or a click meanwhile.
+  const covered = view === "script" || view === "timeline";
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = workspaceRef.current;
+    if (!root) return;
+    for (const child of Array.from(root.children)) {
+      const keep = child.classList.contains("is-page") || child.classList.contains("modal-shade");
+      if (covered && !keep) child.setAttribute("inert", "");
+      else child.removeAttribute("inert");
+    }
+  });
   const flow = useReactFlow<CanvasNode>();
-  const [liveViewport, setLiveViewport] = useState<Viewport>(initialViewport);
+  const palette = usePalette();
   const [editorSessionId] = useState(() => {
     try {
       const existing = sessionStorage.getItem("manju:canvas-editor-session");
@@ -842,7 +944,9 @@ function CanvasEditor({
     }
   });
   const [recoverableDraft, setRecoverableDraft] = useState<string | null>(null);
-  const [nodes, setNodes] = useState<CanvasNode[]>([]);
+  const [nodeSet, setNodeSet] = useState(() => indexCanvasNodes<CanvasNode>([]));
+  const { nodes, contentNodes } = nodeSet;
+  const nodeSetRef = useRef(nodeSet);
   const [edges, setEdges] = useState<Edge[]>([]);
   const guideStorageKey = `manju:beginner-guide:${project.id}`;
   const [guideProgress, setGuideProgress] = useState<{ imageId?: string; videoId?: string }>(() => {
@@ -867,17 +971,17 @@ function CanvasEditor({
   const frameComparisonSources = useMemo<FrameComparisonSources | null>(() => {
     if (!frameComparison) return null;
     const { original_node_id, remake_node_id, fps, first_master_frame, frame_count } = frameComparison;
-    const original = nodes.find((node) => node.id === original_node_id && node.data.kind === "video");
-    const remake = nodes.find((node) => node.id === remake_node_id && node.data.kind === "video");
+    const original = contentNodes.find((node) => node.id === original_node_id && node.data.kind === "video");
+    const remake = contentNodes.find((node) => node.id === remake_node_id && node.data.kind === "video");
     if (!original?.data.asset_version_id || !remake?.data.asset_version_id || !Number.isFinite(fps) || fps <= 0 ||
       !Number.isSafeInteger(first_master_frame) || first_master_frame < 0 || !Number.isSafeInteger(frame_count) || frame_count < 1) return null;
     return { originalVersionId: original.data.asset_version_id, remakeVersionId: remake.data.asset_version_id,
       title: original.data.title || "", fps, firstMasterFrame: first_master_frame, frameCount: frame_count };
-  }, [frameComparison, nodes]);
+  }, [frameComparison, contentNodes]);
   const workbenchNodes = useMemo(() => {
-    const auditions = legacyVoiceAuditionIds(nodes, edges);
-    return auditions.size ? nodes.filter(node => !auditions.has(node.id)) : nodes;
-  }, [nodes, edges]);
+    const auditions = legacyVoiceAuditionIds(contentNodes, edges);
+    return auditions.size ? contentNodes.filter(node => !auditions.has(node.id)) : contentNodes;
+  }, [contentNodes, edges]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [assetPage, setAssetPage] = useState(0);
   const [assetTotal, setAssetTotal] = useState(0);
@@ -908,21 +1012,78 @@ function CanvasEditor({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [movingLargeNodes, setMovingLargeNodes] = useState(false);
+  const [navigatingLargeCanvas, setNavigatingLargeCanvas] = useState(false);
+  const viewportGestureActive = useRef(false);
+  const nativePanButton = useRef<0 | 1 | null>(null);
+  useEffect(() => {
+    // React Flow's native mouse pan releases its window mousemove listener on mouseup.
+    // The release may happen in another window while this one has lost focus.
+    const release = () => {
+      const button = nativePanButton.current;
+      if (button === null) return;
+      nativePanButton.current = null;
+      window.dispatchEvent(new MouseEvent("mouseup", { button, buttons: 0, view: window, bubbles: true, cancelable: true }));
+    };
+    const move = (event: MouseEvent) => {
+      const button = nativePanButton.current;
+      if (button !== null && !(event.buttons & (button === 0 ? 1 : 4))) release();
+    };
+    const up = (event: MouseEvent) => {
+      if (nativePanButton.current === event.button) nativePanButton.current = null;
+    };
+    const cancel = (event: PointerEvent) => { if (event.pointerType === "mouse") release(); };
+    window.addEventListener("mousemove", move, true);
+    window.addEventListener("mouseup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("mousemove", move, true);
+      window.removeEventListener("mouseup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("blur", release);
+      release();
+    };
+  }, []);
   const [tool, setTool] = useState<"select" | "pan">("select");
+  const spacePan = useKeyPress(covered ? null : "Space", { target: window, actInsideInputWithModifier: false });
+  const panActive = tool === "pan" || spacePan;
   const [showFrames, setShowFrames] = useState(false);
   const [showSubjects, setShowSubjects] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [showInspector, setShowInspector] = useState(false);
   const [showMore, setShowMore] = useState(false);
-  const [showScreenplay, setShowScreenplay] = useState(false);
+  const [rounds, setRounds] = useState<{ nodeId: string; version?: string } | null>(null);
+  const [panelTab, setPanelTab] = useState<"results" | "props">("results");
+  const [editorOpen, setEditorOpen] = useState<{ id: string; value: boolean } | null>(null);
+  const editorTrigger = useRef<HTMLButtonElement>(null);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
+  const [mediaPreview, setMediaPreview] = useState<{ nodeId: string; versionId: string } | null>(null);
+  const openMedia = useCallback((nodeId: string, versionId: string) => setMediaPreview({ nodeId, versionId }), []);
+  const [showEnhance, setShowEnhance] = useState(false);
+  // The shell owns the top bar and its portal hosts; the canvas renders its project switcher and save state into them.
+  const { project: projectSlot, status: statusSlot } = useShellSlots();
+  const selectedVideoRef = useRef<string | undefined>(undefined);
   const [showShare, setShowShare] = useState(false);
   const [showProduction, setShowProduction] = useState(false);
   const [showCanvasRun, setShowCanvasRun] = useState(false);
-  const [showTimeline, setShowTimeline] = useState(false);
   const [showLipSync, setShowLipSync] = useState(false);
   const [lipSyncNodeId,setLipSyncNodeId] = useState<string>();
   const [showDrafts, setShowDrafts] = useState(false);
   const [showNavigator, setShowNavigator] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(() => { try { return localStorage.getItem("manju:canvas-minimap") !== "off"; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem("manju:canvas-minimap", showMinimap ? "on" : "off"); } catch { /* optional */ } }, [showMinimap]);
+  const [compactCanvas, setCompactCanvas] = useState(() => window.matchMedia(compactCanvasQuery).matches);
+  useEffect(() => {
+    const query = window.matchMedia(compactCanvasQuery);
+    const update = () => setCompactCanvas(query.matches);
+    query.addEventListener("change", update);
+    update();
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const minimapVisible = showMinimap && !covered && !compactCanvas && !(showInspector && showLibrary);
+  /** 环形创作: screen position inside the stage plus the matching flow position. */
+  const [radial, setRadial] = useState<{ x: number; y: number; flow: { x: number; y: number } } | null>(null);
   const [nodeSearch, setNodeSearch] = useState("");
   const [renderingFrame, setRenderingFrame] = useState(false);
   const reconnectingEdge = useRef<Edge | null>(null);
@@ -936,17 +1097,28 @@ function CanvasEditor({
   },[]);
   const [connectionDrop, setConnectionDrop] = useState<{x:number;y:number;source:string} | null>(null);
   const [edgeMenu, setEdgeMenu] = useState<{x:number;y:number;id:string} | null>(null);
+  // Every floating part of the canvas sits on the shared layer stack (shell/layers.ts): Esc and
+  // outside clicks peel one layer at a time and focus returns to the control that opened it.
+  const moreRef = useRef<HTMLDivElement>(null);
+  const spineRef = useRef<HTMLDivElement>(null);
+  const radialRef = useRef<HTMLDivElement>(null);
+  const navigatorRef = useRef<HTMLElement>(null);
+  const libraryRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  useLayer(showMore, () => setShowMore(false), { ref: moreRef, outside: true });
+  useLayer(showSubjects || showEnhance || showFrames, () => { setShowSubjects(false); setShowEnhance(false); setShowFrames(false); }, { ref: spineRef, outside: true });
+  useLayer(!!radial, () => setRadial(null), { ref: radialRef, returnFocus: false });
+  useLayer(showNavigator, () => setShowNavigator(false), { ref: navigatorRef, outside: true, fallback: '.viewkit-bar [aria-label="搜索画布节点"]' });
+  // side sheets: Esc folds them only while the user is working inside them
+  // 主体 (#/canvas/:id/subjects) is this drawer on the subject library: closing the drawer also
+  // leaves that route, so the 主体 entry in the navigation opens it again next time.
+  const closeLibrary = () => { setShowLibrary(false); if (view === "subjects") onCloseView(); };
+  useLayer(showLibrary, closeLibrary, { ref: libraryRef, scope: "focus", fallback: '.spine-btn[aria-label="素材与主体抽屉"]' });
+  useLayer(showInspector, () => setShowInspector(false), { ref: panelRef, scope: "focus", fallback: ".panel-reopen" });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [stageDimensions, setStageDimensions] = useState({
     width: 900,
     height: 700,
-  });
-  const [composerHeight, setComposerHeight] = useState(310);
-  const [videoShelfHeight, setVideoShelfHeight] = useState(0);
-  const [imageHeadingHeight, setImageHeadingHeight] = useState(24);
-  const [imageToolsSize, setImageToolsSize] = useState({
-    width: 440,
-    height: 46,
   });
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [assetDisplayName, setAssetDisplayName] = useState("");
@@ -961,6 +1133,7 @@ function CanvasEditor({
   const viewportRef = useRef<Viewport>(initialViewport);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const viewportTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pendingViewport = useRef<Viewport | null>(null);
   const revisionRef = useRef(project.revision || 0);
   const dirtyRef = useRef(false);
   const savingRef = useRef(false);
@@ -982,26 +1155,20 @@ function CanvasEditor({
   const clipboard = useRef<Snapshot | null>(null);
   const ownRequests = useRef(new Set<string>());
   const loadSequence = useRef(0);
+  const canvasOpened = useRef(false);
   const assetLoadSequence = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const importPosition = useRef<{ x: number; y: number } | undefined>(
     undefined,
   );
-  const suppressSelectionPan = useRef<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const composerAnchor = useRef<HTMLDivElement>(null);
-  const imageTools = useRef<HTMLDivElement>(null);
+  const composerAnchor = useRef<HTMLElement>(null);
+  const promptFocusIntent = useRef<string | null>(null);
   const manualViewportSerial = useRef(0);
   const draftPrefix = `manju:canvas-draft:${project.id}`;
   const draftKey = `${draftPrefix}:${editorSessionId}`;
   const viewKey = `manju:canvas-view:${project.id}`;
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
-  useRightButtonPan(stage, flow.getViewport, flow.setViewport, () => {
-    manualViewportSerial.current += 1;
-    closeContextMenu();
-    setEdgeMenu(null);
-    setConnectionDrop(null);
-  });
   const openFilePicker = useCallback(
     (
       position?: { x: number; y: number },
@@ -1031,10 +1198,14 @@ function CanvasEditor({
   }, []);
 
   const replace = useCallback(
-    (nextNodes: CanvasNode[], nextEdges = edgesRef.current) => {
-      nodesRef.current = nextNodes;
+    (nextNodes: CanvasNode[], nextEdges = edgesRef.current, nextSet?: CanvasNodeSet<CanvasNode>) => {
+      if (nextNodes !== nodesRef.current) {
+        const state = nextSet ?? indexCanvasNodes(nextNodes);
+        nodesRef.current = nextNodes;
+        nodeSetRef.current = state;
+        setNodeSet(state);
+      }
       edgesRef.current = nextEdges;
-      setNodes(nextNodes);
       setEdges(nextEdges);
     },
     [],
@@ -1073,24 +1244,53 @@ function CanvasEditor({
 
   const finishInteraction = useCallback(() => {
     interactingRef.current = false;
+    stage.current?.removeAttribute("data-moving-nodes");
+    setMovingLargeNodes(false);
     if (dirtyRef.current) {
       void persistDraft();
       setChangeSerial(value => value + 1);
     }
   }, [persistDraft]);
 
-  // React Flow owns the live transform. Floating editors catch up after the
-  // gesture, so moving the camera doesn't rerender the entire workbench.
+  const persistViewport = useCallback(() => {
+    const viewport = pendingViewport.current;
+    if (!viewport) return;
+    pendingViewport.current = null;
+    const previous = viewportRef.current;
+    if (previous.x === viewport.x && previous.y === viewport.y && previous.zoom === viewport.zoom) return;
+    viewportRef.current = viewport;
+    try { localStorage.setItem(viewKey, JSON.stringify(viewport)); }
+    catch { /* Browsing does not depend on storage availability. */ }
+  }, [viewKey]);
+
   const settleViewport = useCallback((viewport: Viewport) => {
-    stage.current?.classList.add("canvas-navigating");
+    const element = stage.current;
+    if (!element) return;
+    if (!element.classList.contains("canvas-navigating")) {
+      element.classList.add("canvas-navigating");
+      setHoveredNodeId(null);
+      if (element.hasAttribute("data-large-canvas")) setNavigatingLargeCanvas(true);
+    }
     clearTimeout(viewportTimer.current);
+    viewportTimer.current = undefined;
+    // A pause or a programmatic move-end from setViewport can occur mid-drag.
+    // Both pan handlers request the final settle when the pointer is released.
+    if (viewportGestureActive.current || element.classList.contains("right-button-panning")) return;
     viewportTimer.current = setTimeout(() => {
       viewportTimer.current = undefined;
       stage.current?.classList.remove("canvas-navigating");
-      setLiveViewport(viewport);
+      setNavigatingLargeCanvas(false);
       setZoom(viewport.zoom);
+      persistViewport();
     }, 100);
-  }, []);
+  }, [persistViewport]);
+
+  useRightButtonPan(stage, flow.getViewport, flow.setViewport, () => {
+    manualViewportSerial.current += 1;
+    closeContextMenu();
+    setEdgeMenu(null);
+    setConnectionDrop(null);
+  }, () => settleViewport(flow.getViewport()));
 
   const remember = useCallback(() => {
     const snapshot = {
@@ -1102,6 +1302,13 @@ function CanvasEditor({
     history.current.future = [];
     setHistorySerial((value) => value + 1);
   }, []);
+
+  const beginInteraction = useCallback(() => {
+    remember();
+    interactingRef.current = true;
+    stage.current?.setAttribute("data-moving-nodes", "");
+    if (stage.current?.hasAttribute("data-large-canvas")) setMovingLargeNodes(true);
+  }, [remember]);
 
   const edit = useCallback(
     (nextNodes: CanvasNode[], nextEdges = edgesRef.current) => {
@@ -1117,8 +1324,12 @@ function CanvasEditor({
       const projectId = project.id;
       const sequence = ++loadSequence.current;
       const localVersion = localVersionRef.current;
-      setLoading(true);
-      setLoadError("");
+      const restoreView = preserveDraft || !canvasOpened.current;
+      const foreground = restoreView || replaceDraft;
+      if (foreground) {
+        setLoading(true);
+        setLoadError("");
+      }
       try {
         const document = await api<CanvasDocument>(
           `/api/projects/${projectId}/canvas`,
@@ -1129,7 +1340,7 @@ function CanvasEditor({
         )
           return;
         // A remote refresh must not replace edits made while its GET was pending.
-        if (!preserveDraft && (savingRef.current || localVersionRef.current !== localVersion || (!replaceDraft && dirtyRef.current))) {
+        if (!restoreView && (savingRef.current || interactingRef.current || localVersionRef.current !== localVersion || (!replaceDraft && dirtyRef.current))) {
           if (document.revision > revisionRef.current) {
             conflictRef.current = true;
             persistDraft();
@@ -1138,12 +1349,13 @@ function CanvasEditor({
           }
           return;
         }
-        if (!preserveDraft) pendingSaveRef.current = null;
+        if (!restoreView && document.revision < revisionRef.current) return;
+        if (!restoreView) pendingSaveRef.current = null;
         savedDocumentRef.current = clone(document);
         let restored = document;
         let hasDraft = false;
         let hasConflict = false;
-        if (preserveDraft) {
+        if (restoreView) {
           try {
             const draft = await readCanvasDraft<CanvasDocument & {
                 pending_request?: SaveRequest;
@@ -1220,50 +1432,66 @@ function CanvasEditor({
           hasConflict || pendingSaveRef.current
             ? restored.revision
             : document.revision;
+        dirtyRef.current = hasDraft;
+        conflictRef.current = hasConflict;
+        history.current = { past: [], future: [] };
+        if (restoreView) {
+          replace(restored.nodes || [], restored.edges || []);
+        } else {
+          // Measurements and selection live in the editor. Dropping them hides
+          // existing cards and their wires until ResizeObserver runs again.
+          const currentNodes = new Map(nodesRef.current.map(node => [node.id, node]));
+          const currentEdges = new Map(edgesRef.current.map(edge => [edge.id, edge]));
+          replace((restored.nodes || []).map(node => {
+            const current = currentNodes.get(node.id);
+            return current && current.type === node.type
+              ? { ...node, measured: current.measured, selected: current.selected }
+              : node;
+          }), (restored.edges || []).map(edge => ({ ...edge, selected: currentEdges.get(edge.id)?.selected })));
+        }
+        setSaveState(hasConflict ? "conflict" : hasDraft ? "pending" : "saved");
+        setHistorySerial((value) => value + 1);
+        setChangeSerial((value) => value + 1);
+        const movement = manualViewportSerial.current;
+        // Keep the loading cover up while React Flow installs the document and
+        // jumps from its default camera to the saved project viewport.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (activeProjectRef.current !== projectId || sequence !== loadSequence.current) return;
+        if (!restoreView) return;
         let localView: Viewport | null = null;
         try {
           const value = JSON.parse(localStorage.getItem(viewKey) || "null");
           if (value && Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.zoom) && value.zoom >= 0.12 && value.zoom <= 8)
             localView = value;
         } catch { /* The shared document remains usable without local view storage. */ }
-        viewportRef.current = !preserveDraft ? flow.getViewport() : localView || restored.viewport || initialViewport;
-        setLiveViewport(viewportRef.current);
-        dirtyRef.current = hasDraft;
-        conflictRef.current = hasConflict;
-        history.current = { past: [], future: [] };
-        replace(restored.nodes || [], restored.edges || []);
-        setSaveState(hasConflict ? "conflict" : hasDraft ? "pending" : "saved");
+        const bounds = stage.current?.getBoundingClientRect();
+        const viewport = localView || restored.viewport || initialViewport;
+        let fitNodes: CanvasNode[] | undefined;
+        if (!hasDraft && !localView && bounds && bounds.width <= 860 && manualViewportSerial.current === movement) {
+          const auditions = legacyVoiceAuditionIds(restored.nodes, restored.edges);
+          const visibleNodes = restored.nodes.filter((node) => !node.hidden && !node.data.production_settings && !auditions.has(node.id));
+          const hasNodeInView = visibleNodes.some((node) => {
+            const { x, y } = absolutePosition(node, restored.nodes);
+            const { width, height } = dimensions(node);
+            const left = x * viewport.zoom + viewport.x;
+            const top = y * viewport.zoom + viewport.y;
+            return left < bounds.width && top < bounds.height &&
+              left + width * viewport.zoom > 0 && top + height * viewport.zoom > 0;
+          });
+          // A shared desktop viewport may open on empty space on a narrow screen.
+          if (visibleNodes.length > 0 && !hasNodeInView) fitNodes = visibleNodes;
+        }
+        if (fitNodes) await flow.fitView({ nodes: fitNodes, padding: 0.18, maxZoom: 1 });
+        else await flow.setViewport(viewport);
+        if (activeProjectRef.current !== projectId || sequence !== loadSequence.current) return;
+        canvasOpened.current = true;
+        viewportRef.current = flow.getViewport();
         setZoom(viewportRef.current.zoom);
-        setHistorySerial((value) => value + 1);
-        setChangeSerial((value) => value + 1);
-        const movement = manualViewportSerial.current;
-        requestAnimationFrame(() => {
-          if (activeProjectRef.current !== projectId || sequence !== loadSequence.current) return;
-          const bounds = stage.current?.getBoundingClientRect();
-          const viewport = viewportRef.current;
-          if (preserveDraft && !hasDraft && !localView && bounds && bounds.width <= 860 &&
-              manualViewportSerial.current === movement) {
-            const auditions = legacyVoiceAuditionIds(restored.nodes, restored.edges);
-            const visibleNodes = restored.nodes.filter((node) => !node.hidden && !node.data.production_settings && !auditions.has(node.id));
-            const hasNodeInView = visibleNodes.some((node) => {
-              const { x, y } = absolutePosition(node, restored.nodes);
-              const { width, height } = dimensions(node);
-              const left = x * viewport.zoom + viewport.x;
-              const top = y * viewport.zoom + viewport.y;
-              return left < bounds.width && top < bounds.height &&
-                left + width * viewport.zoom > 0 && top + height * viewport.zoom > 0;
-            });
-            // A shared desktop viewport may open on empty space on a narrow screen.
-            if (visibleNodes.length > 0 && !hasNodeInView) {
-              void flow.fitView({ nodes: visibleNodes, padding: 0.18, maxZoom: 1 });
-              return;
-            }
-          }
-          void flow.setViewport(viewport);
-        });
       } catch (error) {
-        if (activeProjectRef.current === projectId)
-          setLoadError(errorText(error));
+        if (activeProjectRef.current === projectId && sequence === loadSequence.current) {
+          if (foreground) setLoadError(errorText(error));
+          else setNotice(`刷新画布失败：${errorText(error)}`);
+        }
       } finally {
         if (
           activeProjectRef.current === projectId &&
@@ -1276,6 +1504,7 @@ function CanvasEditor({
   );
 
   useEffect(() => {
+    if (!flow.viewportInitialized) return;
     activeProjectRef.current = project.id;
     dirtyRef.current = false;
     conflictRef.current = false;
@@ -1285,7 +1514,7 @@ function CanvasEditor({
     return () => {
       activeProjectRef.current = "";
     };
-  }, [project.id, loadCanvas]);
+  }, [project.id, flow.viewportInitialized, loadCanvas]);
 
   const reloadAssets = useCallback(async () => {
     if (assetScope === "subjects") return;
@@ -1421,7 +1650,7 @@ function CanvasEditor({
       async (updatedNodeIds = []) => {
         updatedNodeIds.forEach((id) => generationUpdatedNodes.current.add(id));
         if (activeProjectRef.current !== project.id) return;
-        if (savingRef.current || interactingRef.current || viewportTimer.current) {
+        if (savingRef.current || interactingRef.current || stage.current?.classList.contains("canvas-navigating")) {
           clearTimeout(generationSyncTimer.current);
           generationSyncTimer.current = setTimeout(
             () => void synchronizeGeneration(),
@@ -1438,7 +1667,7 @@ function CanvasEditor({
             remote.revision <= revisionRef.current
           )
             return;
-          if (savingRef.current || interactingRef.current || viewportTimer.current) {
+          if (savingRef.current || interactingRef.current || stage.current?.classList.contains("canvas-navigating")) {
             generationSyncTimer.current = setTimeout(
               () => void synchronizeGeneration(),
               150,
@@ -1630,6 +1859,7 @@ function CanvasEditor({
   }, [changeSerial, loading, save]);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
+      persistViewport();
       if (!dirtyRef.current) return;
       persistDraft();
       event.preventDefault();
@@ -1642,10 +1872,12 @@ function CanvasEditor({
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("visibilitychange", hidden);
       clearTimeout(viewportTimer.current);
+      viewportTimer.current = undefined;
+      persistViewport();
       if (dirtyRef.current) void persistDraft();
       else clearTimeout(draftTimer.current);
     };
-  }, [persistDraft]);
+  }, [persistDraft, persistViewport]);
 
   useEffect(() => {
     let disposed = false;
@@ -2043,6 +2275,36 @@ function CanvasEditor({
       },
     ]);
     setCameraPicker(null);
+  };
+
+  const addSeedancePrompt = (targetPosition?: { x: number; y: number }) => {
+    const position = targetPosition || centerPosition();
+    edit([
+      ...nodesRef.current.map(node => ({ ...node, selected: false })),
+      {
+        id: uid(),
+        type: "seedance_prompt",
+        position,
+        selected: true,
+        style: { width: 440, height: 540 },
+        data: { title: "即梦动画提示词卡", seedance_package: defaultSeedancePackage() },
+      },
+    ]);
+  };
+
+  const addSeedreamPrompt = (targetPosition?: { x: number; y: number }) => {
+    const position = targetPosition || centerPosition();
+    edit([
+      ...nodesRef.current.map(node => ({ ...node, selected: false })),
+      {
+        id: uid(),
+        type: "seedream_prompt",
+        position,
+        selected: true,
+        style: { width: 440, height: 580 },
+        data: { title: "Seedream 5.5 生图导演卡", seedream_package: defaultSeedreamPackage() },
+      },
+    ]);
   };
 
   const addVideoGeneration = async (targetPosition?: {x:number;y:number}, sourceId?:string, starterPrompt?: string) => {
@@ -2469,6 +2731,7 @@ function CanvasEditor({
         target.isContentEditable);
     const keydown = (event: KeyboardEvent) => {
       if (
+        coveredRef.current ||
         typing(event.target) ||
         event.isComposing ||
         loading ||
@@ -2514,6 +2777,7 @@ function CanvasEditor({
     };
     const paste = (event: ClipboardEvent) => {
       if (
+        coveredRef.current ||
         typing(event.target) ||
         loading ||
         document.querySelector('[aria-modal="true"]')
@@ -2575,18 +2839,19 @@ function CanvasEditor({
 
   const onNodesChange = useCallback(
     (changes: NodeChange<CanvasNode>[]) => {
-      const byId = new Map(nodesRef.current.map(node => [node.id, node]));
+      const current = nodeSetRef.current;
       const contentChanged = changes.some(change => {
         if (change.type !== "position" && change.type !== "dimensions") return false;
-        const node = byId.get(change.id);
-        if (!node) return false;
+        const index = current.indexById.get(change.id);
+        if (index === undefined) return false;
+        const node = current.nodes[index];
         if (change.type === "position")
           return !!change.position && (change.position.x !== node.position.x || change.position.y !== node.position.y);
         return change.resizing === true && !!change.dimensions &&
           (change.dimensions.width !== dimensions(node).width || change.dimensions.height !== dimensions(node).height);
       });
-      const next = applyNodeChanges(changes, nodesRef.current);
-      replace(next);
+      const next = applyCanvasNodeChanges(current, changes);
+      replace(next.nodes, edgesRef.current, next);
       if (contentChanged) changed();
     },
     [changed, replace],
@@ -2631,11 +2896,11 @@ function CanvasEditor({
     });
     edit(nextNodes,reconnectEdge(edgesRef.current.find(item=>item.id===edge.id)||edge,connection,edgesRef.current));
   },[edit]);
-  const selected = workbenchNodes.filter((node) => node.selected);
-  const hasSelectedGroup = selected.some((node) => node.type === "group");
-  const canUngroupSelection = selected.some((node) => canUngroup(node, nodes, edges));
-  const single = selected.length === 1 ? selected[0] : null;
-  const selectedEdge = edges.find((edge) => edge.selected);
+  const selected = useMemo(() => workbenchNodes.filter(node => node.selected), [workbenchNodes]);
+  const hasSelectedGroup = useMemo(() => selected.some(node => node.type === "group"), [selected]);
+  const canUngroupSelection = useMemo(() => selected.some(node => canUngroup(node, contentNodes, edges)), [selected, contentNodes, edges]);
+  const single = selected.length === 1 ? nodes[nodeSet.indexById.get(selected[0].id)!] : null;
+  const selectedEdge = useMemo(() => edges.find(edge => edge.selected), [edges]);
   const selectedVersionId = single?.data.asset_version_id;
   const selectedImage =
     single?.type === "media" && single.data.kind === "image" ? single : null;
@@ -2644,133 +2909,95 @@ function CanvasEditor({
   const selectedVideoWorkflow = selectedVideo?.data.generation?.workflow_id;
   const selectedEnhanceWorkflow = isVideoEnhanceWorkflow(selectedVideoWorkflow) ? selectedVideoWorkflow : undefined;
   const canEnhanceSelectedVideo = !!selectedVideo && !selectedVideo.data.locked && !!(selectedVideo.data.asset_version_id || selectedVideo.data.generation);
-  const showVideoEnhanceActions = canEnhanceSelectedVideo && !!selectedVideo?.data.asset_version_id;
-  const connectionDropSource = connectionDrop && nodes.find(node => node.id === connectionDrop.source);
-  const cameraEdge = selectedVideo && edges.find(edge => edge.target === selectedVideo.id && edgeRole(edge) === cameraMotionRole);
-  const selectedVideoMotion = cameraEdge ? nodes.find(node => node.id === cameraEdge.source)?.data.camera_motion : undefined;
+  const connectionDropSource = connectionDrop && nodes[nodeSet.indexById.get(connectionDrop.source)!];
+  const cameraEdge = useMemo(() => selectedVideo ? edges.find(edge => edge.target === selectedVideo.id && edgeRole(edge) === cameraMotionRole) : undefined, [edges, selectedVideo?.id]);
+  const selectedVideoMotion = cameraEdge ? nodes[nodeSet.indexById.get(cameraEdge.source)!]?.data.camera_motion : undefined;
   const selectedAudio=single?.type==="media" && single.data.kind==="audio"?single:null;
   const selectedPlayback=selectedVideo || selectedAudio;
   const composerNode = selectedImage || selectedPlayback;
-  const videoReferences:ImageReference[]=workbenchNodes.filter(node=>node.id!==selectedVideo?.id).flatMap(node=>{
-    const subject=node.data.subject;
-    const result:ImageReference[]=[];
-    if(subject){
-      subject.image_version_ids.forEach((id,index)=>result.push({id:node.id+"-image-"+index,node_id:node.id,version_id:id,title:subject.name+(index?" · "+(index+1):""),description:subject.description,source:"mention",media_type:"image",purpose:"identity"}));
-      if(subject.voice_version_id)result.push({id:node.id+"-voice",node_id:node.id,version_id:subject.voice_version_id,title:subject.name+" · 音色",source:"mention",media_type:"audio",purpose:"voice"});
-    }else if(node.type==="media" && node.data.asset_version_id)result.push({id:node.id,node_id:node.id,version_id:node.data.asset_version_id,title:node.data.title||"参考素材",source:"mention",media_type:node.data.kind as "image"|"video"|"audio"});
-    return result;
+  const editorExpanded = !!composerNode && (editorOpen?.id === composerNode.id
+    ? editorOpen.value
+    : true);
+  const activePreviewNode = mediaPreview && nodes[nodeSet.indexById.get(mediaPreview.nodeId)!];
+  const previewHistory = activePreviewNode ? mediaHistoryFor(activePreviewNode.data) : [];
+  const previewVersions = mediaPreview
+    ? [...new Set([...previewHistory.map(item => item.version_id), mediaPreview.versionId])]
+    : [];
+  useLayer(!covered && editorExpanded, () => {
+    if (!composerNode) return;
+    setEditorOpen({ id: composerNode.id, value: false });
+    editorTrigger.current?.focus();
+  }, {
+    ref: composerAnchor,
+    scope: "focus",
+    fallback: () => editorTrigger.current,
   });
+  useEffect(() => {
+    setEditorOpen(current => current?.id === composerNode?.id ? current : null);
+  }, [composerNode?.id]);
+  useEffect(() => {
+    if (!editorExpanded || !composerNode || promptFocusIntent.current !== composerNode.id) return;
+    promptFocusIntent.current = null;
+    composerAnchor.current?.querySelector<HTMLElement>(
+      '.card-control-body [contenteditable="true"], .card-control-body textarea:not([disabled])',
+    )?.focus({ preventScroll: true });
+  }, [composerNode?.id, editorExpanded]);
+  selectedVideoRef.current = selectedVideo?.id;
+  const chosenRoundsNode = useMemo(() => rounds && workbenchNodes.find(node => node.id === rounds.nodeId), [workbenchNodes, rounds]);
+  /** The results tab follows the composer target unless a round was opened explicitly. */
+  const resultsNode = chosenRoundsNode || (composerNode && ["image", "video", "audio"].includes(composerNode.data.kind || "") ? composerNode : undefined);
+  const showingRounds = panelTab === "results" && !!resultsNode;
+  const roundNodeTitles = useMemo(() => showingRounds
+    ? Object.fromEntries(contentNodes.map(node => [node.id, node.data.title || "未命名节点"]))
+    : {}, [showingRounds, contentNodes]);
+  const suggestedRoundNodes = useMemo(() => panelTab === "results" && !showingRounds
+    ? workbenchNodes.filter(node => node.type === "media" && ["image", "video", "audio"].includes(node.data.kind || "") &&
+        (node.data.generation || node.data.image_history?.length)).slice(0, 12)
+    : [], [panelTab, showingRounds, workbenchNodes]);
+  const videoReferences = useMemo<ImageReference[]>(() => {
+    if (!selectedVideo && !selectedAudio) return [];
+    const result: ImageReference[] = [];
+    for (const {id, type, data} of workbenchNodes) {
+      if (id === selectedVideo?.id || id === selectedAudio?.id) continue;
+      const subject = data.subject;
+      if (subject) {
+        if (selectedVideo) subject.image_version_ids.forEach((version, i) => result.push({
+          id: id + "-image-" + i, node_id: id, version_id: version, title: subject.name + (i ? " · " + (i + 1) : ""),
+          description: subject.description, source: "mention", media_type: "image", purpose: "identity",
+        }));
+        if (subject.voice_version_id) result.push({
+          id: id + "-voice", node_id: id, version_id: subject.voice_version_id, title: subject.name + " · 音色",
+          source: "mention", media_type: "audio", purpose: "voice",
+        });
+      } else if (type === "media" && data.asset_version_id && (selectedVideo || data.kind === "audio")) {
+        result.push({ id, node_id: id, version_id: data.asset_version_id, title: data.title || "参考素材",
+          source: "mention", media_type: data.kind as ImageReference["media_type"] });
+      }
+    }
+    return result;
+  }, [workbenchNodes, selectedVideo?.id, selectedAudio?.id]);
+  const enhanceInputs = useMemo(() => selectedVideo && selectedEnhanceWorkflow ? {
+    video: resolveVideoEnhanceInput(contentNodes, edges, selectedVideo.id),
+    logo: resolveVideoEnhanceInput(contentNodes, edges, selectedVideo.id, "image"),
+  } : undefined, [contentNodes, edges, selectedVideo?.id, selectedEnhanceWorkflow]);
   const imageEditingDisabled =
     !!selectedImage?.data.locked ||
     !!selectedImage?.data.generation?.pending_submission;
   const imagePosition = composerNode
-    ? absolutePosition(composerNode, nodes)
+    ? absolutePosition(composerNode, nodes, nodeSet.indexById)
     : { x: 0, y: 0 };
   const imageSize = composerNode
     ? dimensions(composerNode)
     : { width: 264, height: 214 };
-  const imageScreen = {
-    x: imagePosition.x * liveViewport.zoom + liveViewport.x,
-    y: imagePosition.y * liveViewport.zoom + liveViewport.y,
-  };
-  const leftInset = stageDimensions.width > 620 ? 88 : 16;
-  const rightInset = stageDimensions.width > 620 ? 24 : 16;
-  const availableOverlayWidth = Math.max(
-    1,
-    stageDimensions.width - leftInset - rightInset,
-  );
-  let composerWidth = Math.min(760, availableOverlayWidth);
-  let composerLeft = Math.max(
-    leftInset,
-    Math.min(
-      stageDimensions.width - composerWidth - rightInset,
-      imageScreen.x +
-        (imageSize.width * liveViewport.zoom) / 2 -
-        composerWidth / 2,
-    ),
-  );
-  const imagePixelHeight = imageSize.height * liveViewport.zoom;
-  const belowImage = imageScreen.y + imagePixelHeight + 22 + (selectedPlayback && videoShelfHeight ? (videoShelfHeight + 12) * liveViewport.zoom : 0);
-  const belowSpace = stageDimensions.height - belowImage - 24;
-  const aboveBottom =
-    imageScreen.y - imageHeadingHeight - (selectedImage || showVideoEnhanceActions ? imageToolsSize.height : 0) - 36;
-  const minimumComposerHeight = Math.min(
-    selectedPlayback ? 180 : stageDimensions.width >= 1100 ? 310 : 220,
-    Math.max(140, stageDimensions.height * 0.45),
-  );
-  let composerTop = belowImage;
-  let composerMaxHeight = Math.max(1, belowSpace);
-  if (belowSpace < minimumComposerHeight) {
-    if (
-      aboveBottom - 16 >= minimumComposerHeight &&
-      imageScreen.y > stageDimensions.height / 2
-    ) {
-      composerMaxHeight = Math.min(composerHeight, aboveBottom - 16);
-      composerTop = aboveBottom - composerMaxHeight;
-    } else {
-      const panelHeight = Math.min(
-        composerHeight,
-        Math.max(minimumComposerHeight, stageDimensions.height * 0.5),
-      );
-      const visibleImageBottom = Math.min(
-        stageDimensions.height - minimumComposerHeight - 24,
-        imageScreen.y +
-          Math.min(
-            imagePixelHeight,
-            Math.max(80, stageDimensions.height * 0.25),
-          ),
-      );
-      composerTop = Math.max(
-        16,
-        stageDimensions.height - panelHeight - 24,
-        visibleImageBottom,
-      );
-      composerMaxHeight = Math.max(
-        1,
-        stageDimensions.height - composerTop - 24,
-      );
-    }
-  }
-  // Keep the zoom controls reachable when the panel uses the lower right corner.
-  if (
-    composerTop + Math.min(composerHeight, composerMaxHeight) >
-      stageDimensions.height - 70 &&
-    composerLeft + composerWidth > stageDimensions.width - 180
-  ) {
-    const widthBesideZoom = stageDimensions.width - leftInset - 180;
-    if (widthBesideZoom >= 440) {
-      composerWidth = Math.min(composerWidth, widthBesideZoom);
-      composerLeft = Math.max(
-        leftInset,
-        Math.min(composerLeft, stageDimensions.width - composerWidth - 180),
-      );
-    } else {
-      composerMaxHeight = Math.max(
-        1,
-        stageDimensions.height - composerTop - 72,
-      );
-    }
-  }
-  const imageToolsLeft = Math.max(
-    leftInset,
-    Math.min(
-      stageDimensions.width - imageToolsSize.width - rightInset,
-      imageScreen.x +
-        (imageSize.width * liveViewport.zoom) / 2 -
-        imageToolsSize.width / 2,
-    ),
-  );
-  const imageToolsTop = Math.max(
-    16,
-    imageScreen.y - imageHeadingHeight - imageToolsSize.height - 24,
-  );
-  const imageVisible =
-    imageScreen.x + imageSize.width * liveViewport.zoom >= 0 &&
-    imageScreen.x <= stageDimensions.width &&
-    imageScreen.y + imageSize.height * liveViewport.zoom >= 0 &&
-    imageScreen.y <= stageDimensions.height;
-  const generationConnections: ImageReference[] = (selectedImage?.data.generation?.references || []).filter(ref => ref.source === "connection");
-  const unresolvedEdges = edges.filter(edge=>edge.target===selectedImage?.id && edgeRole(edge)==="pending");
+  const controlInset = useMemo(() => {
+    const style = (showLibrary || showInspector) && workspaceRef.current ? getComputedStyle(workspaceRef.current) : undefined;
+    return {
+      left: 70 + (showLibrary ? Number.parseFloat(style?.getPropertyValue("--library-w") || "280") + 12 : 0),
+      right: showInspector ? Number.parseFloat(style?.getPropertyValue("--panel-w") || "360") + 20 : 14,
+    };
+  }, [showLibrary, showInspector, stageDimensions.width]);
+  const generationConnections = useMemo(() => (selectedImage?.data.generation?.references || []).filter(ref => ref.source === "connection"), [selectedImage?.data.generation?.references]);
+  const unresolvedEdges = useMemo(() => selectedImage ? edges.filter(edge => edge.target === selectedImage.id && edgeRole(edge) === "pending") : [], [edges, selectedImage?.id]);
   const changeEdgeRole = (id:string, role:string) => {
     const edge=edgesRef.current.find(item=>item.id===id);
     if (!edge || edgeLocked(edge,nodesRef.current) || edgeRole(edge) === cameraMotionRole) return;
@@ -2798,7 +3025,7 @@ function CanvasEditor({
     edit([...nodesRef.current.map(node=>({...node,selected:false})),node],[...edgesRef.current,{id:uid(),source:source.id,target:id,sourceHandle:"out",targetHandle:"in",data:{role:canReference(source,node)?"reference":"relation"}}]);
     setConnectionDrop(null);
   };
-  const canvasReferences: ImageReference[] = nodes.flatMap((node) => {
+  const canvasReferences = useMemo<ImageReference[]>(() => selectedImage ? contentNodes.flatMap((node) => {
     if (node.id === selectedImage?.id) return [];
     if (node.type === "subject" && node.data.subject) {
       const subject = node.data.subject;
@@ -2820,34 +3047,35 @@ function CanvasEditor({
           },
         ]
       : [];
-  });
+  }) : [], [contentNodes, selectedImage?.id]);
+  const hasImageSelection = !!selectedImage;
+  const imageSources = useMemo(() => {
+    const images: Record<string, string[]> = Object.create(null);
+    const descriptions: Record<string, string> = Object.create(null);
+    const versions: Record<string, string> = Object.create(null);
+    if (hasImageSelection) {
+      for (const {id, data} of contentNodes) {
+        images[id] = data.subject?.image_version_ids ?? (data.asset_version_id ? [data.asset_version_id] : []);
+        if (data.subject) descriptions[id] = data.subject.description;
+        if (data.asset_version_id) versions[id] = data.asset_version_id;
+      }
+    }
+    return { images, descriptions, versions };
+  }, [contentNodes, hasImageSelection]);
   const edgePresentation = useRef(new Map<string, { source: Edge; signature: string; rendered: Edge }>());
   const previousEdges = useRef<Edge[]>([]);
-  const displayedEdges = useMemo(() => {
-    const byId = new Map(nodes.map(node => [node.id, node]));
-    const images = new Set(
-      nodes
-        .filter((node) => node.type === "media" && (node.data.kind === "image" || node.data.kind === "video" || node.data.kind === "audio"))
-        .map((node) => node.id),
-    );
-    const imageSources = new Set(
-      nodes
-        .filter(
-          (node) => (isImageReferenceNode(node) || node.type==="media") && node.data.asset_version_id,
-        )
-        .map((node) => node.id),
-    );
-    const selectedNodes = new Set(
-      nodes.filter((node) => node.selected).map((node) => node.id),
-    );
+  const baseEdges = useMemo(() => {
     const cache = new Map<string, { source: Edge; signature: string; rendered: Edge }>();
     const result = edges.map((edge) => {
+      const source = contentNodes[nodeSet.indexById.get(edge.source)!];
+      const target = contentNodes[nodeSet.indexById.get(edge.target)!];
+      const kind = target?.data.kind;
       const cameraMotion = edgeRole(edge) === cameraMotionRole;
-      const reference =
-        edgeRole(edge)==="reference" && imageSources.has(edge.source) && images.has(edge.target);
-      const active = edge.selected || selectedNodes.has(edge.target) || hoveredNodeId === edge.target;
-      const locked = !!(byId.get(edge.source)?.data.locked || byId.get(edge.target)?.data.locked);
-      const kind = byId.get(edge.target)?.data.kind;
+      const reference = edgeRole(edge) === "reference" && !!source?.data.asset_version_id &&
+        (isImageReferenceNode(source) || source.type === "media") && target?.type === "media" &&
+        (kind === "image" || kind === "video" || kind === "audio");
+      const active = edge.selected || target?.selected;
+      const locked = !!(source?.data.locked || target?.data.locked);
       const signature = `${cameraMotion}:${reference}:${!!active}:${locked}:${kind}`;
       const previous = edgePresentation.current.get(edge.id);
       if (previous?.source === edge && previous.signature === signature) {
@@ -2857,9 +3085,10 @@ function CanvasEditor({
       const rendered: Edge = {
         ...edge,
         type: "canvasConnection",
+        data: { ...edge.data, showFlow: !!active },
         animated: false,
         reconnectable: !locked,
-        zIndex: edge.selected ? 1001 : 0,
+        zIndex: edge.selected ? 1 : 0,
         deletable: !locked,
         label: edge.label || (cameraMotion ? "运镜" : edgeRole(edge)==="pending" ? "用途待确认" : reference ? (kind==="audio"?"音色参考":kind==="video"?"素材参考":"图片参考") : ""),
         className: `${edge.className || ""} canvas-connection-edge ${cameraMotion ? "canvas-camera-edge" : reference ? "canvas-reference-edge" : ""} ${active ? "is-active-connection" : ""}`,
@@ -2878,134 +3107,28 @@ function CanvasEditor({
     if (result.length === previousEdges.current.length && result.every((edge, index) => edge === previousEdges.current[index])) return previousEdges.current;
     previousEdges.current = result;
     return result;
-  }, [edges, nodes, hoveredNodeId]);
-
-  useEffect(() => {
-    const card = selectedPlayback && stage.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(selectedPlayback.id)}"]`);
-    if (!card) {setVideoShelfHeight(0);return;}
-    let shelf:HTMLElement|null=null;
-    const measure = () => setVideoShelfHeight(shelf?.offsetHeight || 0);
-    const observer = new ResizeObserver(measure);
-    const update = () => {
-      const next=card.querySelector<HTMLElement>(".video-history:not(.canvas-video-history-overlay)");
-      if(next!==shelf){observer.disconnect();shelf=next;if(shelf)observer.observe(shelf);}
-      measure();
-    };
-    // React Flow can render the node's selected controls after this effect runs.
-    const children = new MutationObserver(update);
-    children.observe(card,{childList:true,subtree:true});update();
-    return () => {observer.disconnect();children.disconnect();};
-  }, [selectedPlayback?.id, selectedPlayback?.data.image_history]);
-
-  useEffect(() => {
-    const element = composerAnchor.current;
-    if (!element) return;
-    const panel = element.firstElementChild as HTMLElement | null;
-    if (!panel) return;
-    const measure = () =>
-      setComposerHeight(
-        Math.ceil(
-          Math.max(
-            panel.getBoundingClientRect().height,
-            panel.scrollHeight + 2,
-          ),
-        ),
-      );
-    const observer = new ResizeObserver(measure);
-    const observe = () => {
-      observer.disconnect();
-      observer.observe(panel);
-      for (const child of panel.children) observer.observe(child);
-      measure();
-    };
-    observe();
-    const children = new MutationObserver(observe);
-    children.observe(panel, { childList: true });
-    return () => {
-      observer.disconnect();
-      children.disconnect();
-    };
-  }, [composerNode?.id]);
-
-  useEffect(() => {
-    if (!composerNode) return;
-    const heading = stage.current?.querySelector<HTMLElement>(
-      `[data-id="${CSS.escape(composerNode.id)}"] .media-node-heading`,
-    );
-    const tools = imageTools.current;
-    const measure = () => {
-      if (heading)
-        setImageHeadingHeight(heading.getBoundingClientRect().height);
-      if (tools)
-        setImageToolsSize({
-          width: tools.offsetWidth,
-          height: tools.offsetHeight,
-        });
-    };
-    const observer = new ResizeObserver(measure);
-    if (heading) observer.observe(heading);
-    if (tools) observer.observe(tools);
-    measure();
-    return () => observer.disconnect();
-  }, [
-    composerNode?.id,
-    composerNode?.data.asset_version_id,
-    showVideoEnhanceActions,
-    liveViewport.zoom,
-  ]);
-
-  useEffect(() => {
-    if (!composerNode) return;
-    const selectedId = composerNode.id;
-    if (suppressSelectionPan.current === selectedId) return;
-    const movement = manualViewportSerial.current;
-    // Make room once on selection. Later status/parameter changes never pull the viewport.
-    const timer = setTimeout(() => {
-      if (
-        suppressSelectionPan.current === selectedId ||
-        interactingRef.current ||
-        manualViewportSerial.current !== movement
-      )
-        return;
-      const card = nodesRef.current.find(
-        (node) => node.id === selectedId && node.selected,
-      );
-      const panel = composerAnchor.current;
-      const bounds = stage.current?.getBoundingClientRect();
-      if (!card || !panel || !bounds) return;
-      const viewport = flow.getViewport();
-      const position = absolutePosition(card, nodesRef.current);
-      const top = position.y * viewport.zoom + viewport.y;
-      const shelf = ["video","audio"].includes(card.data.kind||"") ? stage.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(selectedId)}"] .video-history:not(.canvas-video-history-overlay)`) : null;
-      const height = (dimensions(card).height + (shelf ? shelf.offsetHeight + 12 : 0)) * viewport.zoom;
-      const heading = stage.current?.querySelector<HTMLElement>(
-        `[data-id="${CSS.escape(selectedId)}"] .media-node-heading`,
-      );
-      const minimumTop =
-        (heading?.getBoundingClientRect().height || 24) +
-        (imageTools.current?.offsetHeight || 0) +
-        40;
-      const body = panel.firstElementChild as HTMLElement | null;
-      const naturalHeight = body
-        ? Math.max(body.offsetHeight, body.scrollHeight + 2)
-        : 310;
-      const panelHeight = Math.min(
-        naturalHeight,
-        Math.max(190, bounds.height - minimumTop - height - 46),
-      );
-      const excess = top + height + 22 + panelHeight + 24 - bounds.height;
-      const shift = Math.min(
-        Math.max(0, top - minimumTop),
-        Math.max(0, excess),
-      );
-      if (shift > 1)
-        void flow.setViewport(
-          { ...viewport, y: viewport.y - shift },
-          { duration: 160 },
-        );
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [composerNode?.id]);
+  }, [edges, contentNodes, nodeSet.indexById]);
+  const incomingEdgeIndices = useMemo(() => {
+    const byTarget = new Map<string, number[]>();
+    edges.forEach((edge, index) => {
+      const incoming = byTarget.get(edge.target);
+      if (incoming) incoming.push(index);
+      else byTarget.set(edge.target, [index]);
+    });
+    return byTarget;
+  }, [edges]);
+  const displayedEdges = useMemo(() => {
+    const incoming = hoveredNodeId ? incomingEdgeIndices.get(hoveredNodeId) : undefined;
+    if (!incoming?.length) return baseEdges;
+    let result = baseEdges;
+    for (const index of incoming) {
+      const edge = baseEdges[index];
+      if (edge.data?.showFlow) continue;
+      if (result === baseEdges) result = baseEdges.slice();
+      result[index] = { ...edge, data: { ...edge.data, showFlow: true }, className: edge.className + " is-active-connection" };
+    }
+    return result;
+  }, [baseEdges, hoveredNodeId, incomingEdgeIndices]);
 
   const updateGenerationDraft = useCallback(
     (draft: GenerationDraft) => {
@@ -3028,6 +3151,7 @@ function CanvasEditor({
     action: "edit" | "reference" | "mask" | "parameters",
   ) => {
     if (!selectedImage || imageEditingDisabled) return;
+    setEditorOpen({ id: selectedImage.id, value: true });
     window.dispatchEvent(
       new CustomEvent("manju:composer-action", {
         detail: { nodeId: selectedImage.id, action },
@@ -3141,15 +3265,15 @@ function CanvasEditor({
     [project.id, remember, updateData, onAssetsChange],
   );
   const nodePresentation = useRef(new Map<string, { source: CanvasNode; hidden: boolean; picking: string; rendered: CanvasNode }>());
-  const displayedNodes = useMemo(() => {
-    const byId = new Map(nodes.map(node => [node.id, node]));
+  const nodeLayers = useMemo(() => canvasNodeLayers(workbenchNodes), [workbenchNodes]);
+  const nodeTemplates = useMemo(() => {
     const collapsedParents = new Map<string, boolean>();
     const insideCollapsed = (node: CanvasNode, visiting = new Set<string>()): boolean => {
       if (!node.parentId || visiting.has(node.id)) return false;
       const cached = collapsedParents.get(node.id);
       if (cached !== undefined) return cached;
       visiting.add(node.id);
-      const parent = byId.get(node.parentId);
+      const parent = contentNodes[nodeSet.indexById.get(node.parentId)!];
       const hidden = !!parent && (!!(parent.type === "group" && parent.data.collapsed) || insideCollapsed(parent, visiting));
       collapsedParents.set(node.id, hidden);
       return hidden;
@@ -3158,8 +3282,10 @@ function CanvasEditor({
     const picking = canvasPick?.kind || "";
     const result = workbenchNodes.map((node) => {
       const hidden = !!node.hidden || !!node.data.production_settings || insideCollapsed(node);
+      const draggable = !node.data.locked && !canvasPick && !panActive;
+      const layer = nodeLayers.get(node.id)!;
       const previous = nodePresentation.current.get(node.id);
-      if (previous?.source === node && previous.hidden === hidden && previous.picking === picking) {
+      if (previous?.source === node && previous.hidden === hidden && previous.picking === picking && previous.rendered.draggable === draggable && previous.rendered.zIndex === layer) {
         cache.set(node.id, previous);
         return previous.rendered;
       }
@@ -3167,33 +3293,91 @@ function CanvasEditor({
       const rendered: CanvasNode = {
         ...node,
         hidden,
+        zIndex: layer,
         className:[node.className,canvasPick && (canvasPick.kind==="image" ? !!node.data.asset_version_id && (node.type==="subject" || node.data.kind==="image") : node.data.kind==="audio" || !!node.data.subject?.voice_version_id) ? "canvas-pick-compatible":""].filter(Boolean).join(" "),
-        draggable: !node.data.locked && !canvasPick,
+        draggable,
         connectable: !node.data.locked,
         width: collapsed ? 260 : node.width,
         height: collapsed ? 54 : node.height,
-        style: collapsed
-          ? { ...node.style, width: 260, height: 54 }
-          : node.style,
+        // A child normally inherits a minimum z from its parent. Keep its actual
+        // DOM layer on the correct side of the wires, including for imported nodes.
+        style: { ...node.style, zIndex: layer, ...(collapsed && { width: 260, height: 54 }) },
       };
       cache.set(node.id, { source: node, hidden, picking, rendered });
       return rendered;
     });
     nodePresentation.current = cache;
-    return result;
-  }, [nodes, workbenchNodes, canvasPick]);
+    return { nodes: result, indexById: new Map(result.map((node, index) => [node.id, index])) };
+  }, [contentNodes, nodeSet.indexById, workbenchNodes, nodeLayers, canvasPick, panActive]);
+  const previousProjection = useRef<ReturnType<typeof projectCanvasGeometry<CanvasNode>>>(undefined);
+  const displayedNodes = useMemo(() => {
+    const projection = projectCanvasGeometry(nodeSet, nodeTemplates, previousProjection.current);
+    previousProjection.current = projection;
+    return projection.nodes;
+  }, [nodeSet, nodeTemplates]);
+  const getSeedanceIncomingRefs = useCallback((nodeId: string): IncomingSeedanceRef[] => {
+    const byId = new Map(nodesRef.current.map(node => [node.id, node]));
+    const items: IncomingSeedanceRef[] = [];
+    for (const edge of edgesRef.current) {
+      if (edge.target !== nodeId) continue;
+      const role = edgeRole(edge);
+      if (role !== "reference" && role !== "relation") continue;
+      const source = byId.get(edge.source);
+      if (!source) continue;
+      if (source.type === "subject") {
+        const versionId = source.data.subject?.image_version_ids?.[0] || source.data.asset_version_id;
+        if (versionId) items.push({ version_id: versionId, title: source.data.subject?.name || source.data.title || "角色主体", media_type: "image" });
+      } else if (source.type === "seedream_prompt" && source.data.seedream_package?.result_version_id) {
+        items.push({
+          version_id: source.data.seedream_package.result_version_id,
+          title: source.data.title || "Seedream 5.5 成图",
+          media_type: "image",
+        });
+      } else if (source.type === "media" && source.data.asset_version_id && ["image", "video", "audio"].includes(source.data.kind || "")) {
+        items.push({
+          version_id: source.data.asset_version_id,
+          title: source.data.title || "画布素材",
+          media_type: source.data.kind as "image" | "video" | "audio",
+        });
+      }
+    }
+    return items;
+  }, []);
+
+  const getSeedreamIncomingRefs = useCallback((nodeId: string): IncomingSeedreamRef[] => {
+    const byId = new Map(nodesRef.current.map(node => [node.id, node]));
+    const items: IncomingSeedreamRef[] = [];
+    for (const edge of edgesRef.current) {
+      if (edge.target !== nodeId) continue;
+      const role = edgeRole(edge);
+      if (role !== "reference" && role !== "relation") continue;
+      const source = byId.get(edge.source);
+      if (!source) continue;
+      if (source.type === "subject") {
+        const versionId = source.data.subject?.image_version_ids?.[0] || source.data.asset_version_id;
+        if (versionId) items.push({ version_id: versionId, title: source.data.subject?.name || source.data.title || "角色主体" });
+      } else if (source.type === "seedream_prompt" && source.data.seedream_package?.result_version_id) {
+        items.push({ version_id: source.data.seedream_package.result_version_id, title: source.data.title || "上游 Seedream 成图" });
+      } else if (source.type === "media" && source.data.asset_version_id && source.data.kind === "image") {
+        items.push({ version_id: source.data.asset_version_id, title: source.data.title || "画布图片" });
+      }
+    }
+    return items;
+  }, []);
+
   const actions: CanvasActions = useMemo(
     () => ({
       projectId: project.id,
       flushCanvas,
       getCanvasMedia,
+      getSeedanceIncomingRefs,
+      getSeedreamIncomingRefs,
+      onAssetsChange,
       preview: onPreview,
       compareFrames: setFrameComparison,
       updateSubject,
-      selectNode: (id) => replace(
-        nodesRef.current.map((item) => ({ ...item, selected: item.id === id })),
-        edgesRef.current.map((edge) => ({ ...edge, selected: false })),
-      ),
+      openMedia,
+      previewingNode: mediaPreview?.nodeId,
       beginEdit: remember,
       updateData,
       toggleGroup: (id: string) => {
@@ -3201,22 +3385,24 @@ function CanvasEditor({
         const node = nodesRef.current.find((item) => item.id === id);
         if (node) updateData(id, { collapsed: !node.data.collapsed });
       },
-      resizeStart: () => {
-        remember();
-        interactingRef.current = true;
-      },
+      resizeStart: beginInteraction,
       resizeEnd: finishInteraction,
     }),
     [
       project.id,
       flushCanvas,
       getCanvasMedia,
+      getSeedanceIncomingRefs,
+      getSeedreamIncomingRefs,
+      onAssetsChange,
       onPreview,
+      openMedia,
+      mediaPreview?.nodeId,
       updateSubject,
-      replace,
       remember,
       updateData,
       changed,
+      beginInteraction,
       finishInteraction,
     ],
   );
@@ -3309,9 +3495,169 @@ function CanvasEditor({
     const expanded = nodesRef.current.some(item=>parents.has(item.id) && item.data.collapsed);
     const next=nodesRef.current.map(item=>({...item,selected:item.id===id,...(parents.has(item.id)?{data:{...item.data,collapsed:false}}:{})}));
     if(expanded)edit(next);else replace(next);
-    suppressSelectionPan.current=id;
     const point=absolutePosition(node,nodesRef.current),size=dimensions(node);
     void flow.setCenter(point.x+size.width/2,point.y+size.height/2,{zoom:Math.min(1,stageDimensions.width/(size.width+180),stageDimensions.height/(size.height+180)),duration:250});
+  };
+  // ---------------------------------------------------------------- draft from one sentence
+  /** New image / video card holding this description, selected so its composer opens. Never submits. */
+  /** First free spot near the viewport centre, searched in rings, so a new card never covers another. */
+  const freeSpot = (width: number, height: number) => {
+    const start = centerPosition();
+    const boxes = nodesRef.current.filter(node => !node.parentId).map(node => ({ ...absolutePosition(node, nodesRef.current), ...dimensions(node) }));
+    const hits = (x: number, y: number) => boxes.some(box => x < box.x + box.width + 40 && x + width + 40 > box.x && y < box.y + box.height + 40 && y + height + 40 > box.y);
+    for (let ring = 0; ring < 12; ring++)
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const x = start.x + dx * ring * (width + 60), y = start.y + dy * ring * (height + 60);
+        if (!hits(x, y)) return { x, y };
+      }
+    return start;
+  };
+  const startDraft = async (kind: "image" | "video", prompt: string) => {
+    const text = prompt.trim();
+    if (!text) return;
+    if (kind === "image") {
+      const id = addGeneration(freeSpot(360, 240), text);
+      requestAnimationFrame(() => locateNode(id));
+      setNotice("已新建图片卡片并填好描述：可以加参考、改参数，点“生成”后结果回到这张卡片。");
+      return;
+    }
+    const id = await addVideoGeneration(freeSpot(380, 240));
+    const node = id ? nodesRef.current.find(item => item.id === id) : undefined;
+    if (!id || !node?.data.generation) return;
+    updateData(id, { generation: { ...node.data.generation, prompt: text, video_mode: "text" } });
+    requestAnimationFrame(() => locateNode(id));
+    setNotice("已新建视频卡片并填好描述：可直接文生视频，也可加首帧（尾帧可选）。结果回到这张卡片。");
+  };
+  useEffect(() => {
+    if (loading || loadError) return;
+    const intent = takeDraftIntent(project.id);
+    if (intent) void startDraft(intent.kind, intent.prompt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- consume once per loaded project
+  }, [loading, loadError, project.id]);
+  // ---------------------------------------------------------------- results by round (GenerationRounds)
+  const openRounds = useCallback((nodeId: string, version?: string) => {
+    setRounds({ nodeId, version });
+    setPanelTab("results");
+    setShowInspector(true);
+  }, []);
+  useEffect(() => {
+    const open = (event: Event) => {
+      const detail = (event as CustomEvent<{ nodeId: string; version?: string; projectId?: string }>).detail;
+      if (!detail?.nodeId || (detail.projectId && detail.projectId !== project.id)) return;
+      clearRoundsIntent();
+      openRounds(detail.nodeId, detail.version);
+      if (detail.projectId && nodesRef.current.some(node => node.id === detail.nodeId)) requestAnimationFrame(() => locateNode(detail.nodeId));
+    };
+    window.addEventListener("manju:open-rounds", open);
+    return () => window.removeEventListener("manju:open-rounds", open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- locateNode reads refs
+  }, [openRounds, project.id]);
+  useEffect(() => { // the tray asked for a round before this canvas existed
+    if (loading || loadError) return;
+    const intent = takeRoundsIntent(project.id);
+    if (intent && nodesRef.current.some(node => node.id === intent.nodeId)) {
+      openRounds(intent.nodeId, intent.version);
+      requestAnimationFrame(() => locateNode(intent.nodeId));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- consume once per loaded project
+  }, [loading, loadError, project.id]);
+  // ---------------------------------------------------------------- shell bridge
+  useEffect(() => {
+    registerCanvasFlush(flushCanvas);
+    return () => registerCanvasFlush(null);
+  }, [flushCanvas]);
+  useEffect(() => {
+    const run = (event: Event) => {
+      const command = (event as CustomEvent<{ command: CanvasCommand }>).detail?.command;
+      const after = (action: () => void) => void flushCanvas().then(action).catch(error => setNotice(errorText(error)));
+      if (command === "share") after(() => setShowShare(true));
+      else if (command === "export") exportDraft();
+      else if (command === "production") after(() => setShowProduction(true));
+      else if (command === "orchestrate") after(() => setShowCanvasRun(true));
+      else if (command === "lipsync") after(() => { setLipSyncNodeId(selectedVideoRef.current); setShowLipSync(true); });
+      else if (command === "drafts") setShowDrafts(true);
+      else if (command === "search") setShowNavigator(value => !value);
+    };
+    window.addEventListener("manju:canvas-command", run);
+    return () => window.removeEventListener("manju:canvas-command", run);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- exportDraft reads refs
+  }, [flushCanvas]);
+  useEffect(() => { // 主体 view = the material drawer on the subject library
+    if (view === "subjects") { setShowLibrary(true); setAssetScope("subjects"); }
+  }, [view]);
+  /** Same write as the node card's own "采用": undoable, keeps history and the job link. */
+  const adoptVersion = (nodeId: string, versionId: string, jobId?: string) => {
+    const node = nodesRef.current.find(item => item.id === nodeId);
+    if (!node || node.data.locked || node.data.asset_version_id === versionId) return;
+    const history = (node.data.image_history || []).filter((item, index, items) => items.findIndex(other => other.version_id === item.version_id) === index);
+    if (node.data.asset_version_id && !history.some(item => item.version_id === node.data.asset_version_id)) history.push({ version_id: node.data.asset_version_id, job_id: node.data.generation_id });
+    if (!history.some(item => item.version_id === versionId)) history.push({ version_id: versionId, job_id: jobId });
+    remember();
+    updateData(nodeId, {
+      asset_version_id: versionId,
+      ...(node.data.kind === "image" && { previous_image_version_id: node.data.asset_version_id }),
+      generation_id: history.find(item => item.version_id === versionId)?.job_id || jobId,
+      image_history: history.map(item => item.version_id === versionId ? { ...item, candidate: false } : item),
+    });
+    setNotice("已采用该轮结果，可撤销（Ctrl+Z）。");
+  };
+  /** Copy a round's server snapshot into the card draft. The job record itself is never touched. */
+  const refillRound = async (job: GenerationJob, seed: "same" | "random") => {
+    const node = nodesRef.current.find(item => item.id === job.source_node_id);
+    if (!node || node.data.locked) return;
+    let workflowMode: WorkflowMode | undefined;
+    const workflowId = (job.request as { workflow_id?: string } | undefined)?.workflow_id;
+    if (node.data.kind === "image" && workflowId) {
+      try { workflowMode = (await api<{ items: Workflow[] }>("/api/workflows")).items.find(item => item.id === workflowId)?.mode; } catch { /* mode falls back to the snapshot */ }
+    }
+    const latest = nodesRef.current.find(item => item.id === node.id);
+    if (!latest || latest.data.locked) return;
+    const draft = draftFromRound(job, latest.data.generation, latest.id, { seed, workflowMode });
+    // A connection now carrying another version would change the round: exclude it, the snapshot version is pinned instead.
+    const pinned = new Set(draft.references.map(ref => ref.version_id).concat(draft.edit_base_version_id || []));
+    const drift = edgesRef.current.filter(edge => edge.target === latest.id && edgeRole(edge) === "reference" && !pinned.has(nodesRef.current.find(item => item.id === edge.source)?.data.asset_version_id || "")).map(edge => edge.id);
+    draft.excluded_edge_ids = [...new Set([...(latest.data.generation?.excluded_edge_ids || []), ...drift])];
+    remember();
+    updateData(latest.id, { generation: draft });
+    locateNode(latest.id);
+    setNotice(seed === "same" ? "已把这一轮回填到卡片草稿：描述、参数和参考版本与当时一致。修改后点“生成”才会产生新的一轮，原记录不变。" : "已按这一轮准备好同样的参数，种子改为随机。点“生成”才会提交。");
+  };
+  const useVersionAsReference = (nodeId: string, versionId: string) => {
+    const node = nodesRef.current.find(item => item.id === nodeId);
+    if (!node || node.data.locked) return;
+    const current = node.data.generation || defaultGenerationDraft(!!node.data.asset_version_id);
+    if (current.references?.some(ref => ref.version_id === versionId)) { locateNode(nodeId); return; }
+    const reference: ImageReference = { id: uid(), version_id: versionId, node_id: nodeId, title: `${node.data.title || "图片"} · ${versionId.slice(0, 4)}`, source: "mention", media_type: "image" };
+    remember();
+    updateData(nodeId, { generation: { ...current, ...(current.mode === "text_to_image" ? { mode: "reference" as const, workflow_id: undefined, use_current_image: false } : {}), references: [...(current.references || []), reference], pending_submission: undefined } });
+    locateNode(nodeId);
+    setNotice("已把这个版本固定为参考（之后采用其他版本也不会改变它）。");
+  };
+  /** A new video card whose first frame is pinned to this exact image version (no live connection). */
+  const versionToVideo = async (nodeId: string, versionId: string) => {
+    const source = nodesRef.current.find(item => item.id === nodeId);
+    if (!source) return;
+    const projectId = project.id;
+    let profile: import("./videoProfile").VideoProfile;
+    try { profile = await api<import("./videoProfile").VideoProfile>("/api/video/settings"); }
+    catch (error) { setNotice("无法读取视频工作流默认配置：" + errorText(error)); return; }
+    if (activeProjectRef.current !== projectId || !nodesRef.current.some(item => item.id === nodeId)) return;
+    const draft = defaultVideoDraft(profile.defaults);
+    draft.video_mode = "frames";
+    draft.references = [{ id: uid(), version_id: versionId, node_id: nodeId, title: `${source.data.title || "图片"} · ${versionId.slice(0, 4)}`, source: "mention", media_type: "image", role: "first_frame", use_description: false }];
+    draft.reference_order = [versionId];
+    const at = absolutePosition(source, nodesRef.current), size = dimensions(source);
+    const id = uid();
+    edit([...nodesRef.current.map(item => ({ ...item, selected: false })),
+      { id, type: "media", position: { x: at.x + size.width + 120, y: at.y }, style: { width: 380, height: 240 }, selected: true, data: { title: "视频创作", kind: "video", generation: draft } }]);
+    setRounds(null);
+    setNotice(`已新建视频卡片：首帧固定为版本 ${versionId.slice(0, 6)}（尾帧可选）。写好运动描述后点“生成”。`);
+  };
+  const locateFromRound = (nodeId: string, versionId?: string) => {
+    if (!nodesRef.current.some(item => item.id === nodeId)) { setNotice("来源节点已不在画布上。"); return; }
+    locateNode(nodeId);
+    const target = nodesRef.current.find(item => item.id === nodeId);
+    if (versionId && target && ["image", "video", "audio"].includes(target.data.kind || "")) setRounds({ nodeId, version: versionId });
   };
   const guideImage = guideEnabled ? nodes.find(node => node.id === guideProgress.imageId) : undefined;
   const guideVideo = guideEnabled ? nodes.find(node => node.id === guideProgress.videoId) : undefined;
@@ -3362,7 +3708,7 @@ function CanvasEditor({
     const refs=node.data.generation?.references||[];
     const changes=refs.flatMap((ref,index)=>{
       if(!ref.node_id)return [];
-      const source=nodes.find(item=>item.id===ref.node_id);
+      const source=nodes[nodeSet.indexById.get(ref.node_id)!];
       if(!source)return [{ref,index,missing:true,next:undefined}];
       const audio=ref.media_type==="audio" || node.data.kind==="audio";
       const versions=source.data.subject ? (audio?[source.data.subject.voice_version_id].filter(Boolean):source.data.subject.image_version_ids) : [source.data.asset_version_id];
@@ -3401,7 +3747,7 @@ function CanvasEditor({
     }
   };
 
-  const openContextMenu = (
+  const openContextMenu = useCallback((
     event: React.MouseEvent | MouseEvent,
     node?: CanvasNode,
   ) => {
@@ -3414,7 +3760,6 @@ function CanvasEditor({
     event.preventDefault();
     event.stopPropagation();
     if (node) {
-      suppressSelectionPan.current = node.id;
       if (!nodesRef.current.find((item) => item.id === node.id)?.selected)
         replace(
           nodesRef.current.map((item) => ({
@@ -3438,7 +3783,95 @@ function CanvasEditor({
       }),
       kind: node ? "node" : "pane",
     });
-  };
+  }, [flow, loading, replace]);
+
+  const composerNodeId = composerNode?.id;
+  const onNodeClick = useCallback<NodeMouseHandler<CanvasNode>>((event, node) => {
+    if (canvasPick) {
+      const options = getCanvasMedia().filter(item => item.node_id === node.id && item.kind === canvasPick.kind);
+      if (options.length === 1) {
+        canvasPick.onChoose(options[0]);
+        setCanvasPick(null);
+      } else if (options.length > 1) setPickOptions(options);
+      else setNotice("请选择包含对应素材的卡片。");
+      return;
+    }
+    closeContextMenu();
+    if (node.type === "media" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      if (node.id !== composerNodeId || !editorExpanded) promptFocusIntent.current = node.id;
+      setEditorOpen({ id: node.id, value: true });
+    }
+  }, [canvasPick, closeContextMenu, composerNodeId, editorExpanded, getCanvasMedia]);
+
+  const onNodeDoubleClick = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => {
+    if (node.data.generation?.workflow_id === "builtin-latentsync15-local") {
+      void flushCanvas().then(() => {
+        setLipSyncNodeId(node.id);
+        setShowLipSync(true);
+      }).catch(error => setNotice(errorText(error)));
+      return;
+    }
+    if (node.type === "media") {
+      if (node.data.asset_version_id) openMedia(node.id, node.data.asset_version_id);
+      else if (node.data.generation) setEditorOpen({ id: node.id, value: true });
+    }
+    if (node.data.shot) void flushCanvas().then(() => setShowProduction(true)).catch(error => setNotice(errorText(error)));
+  }, [flushCanvas, openMedia]);
+
+  const onNodeMouseEnter = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => {
+    if (!stage.current?.matches(".canvas-navigating, .right-button-panning, [data-panning], [data-moving-nodes]")) {
+      setHoveredNodeId(node.id);
+    }
+  }, []);
+  const onNodeMouseLeave = useCallback<NodeMouseHandler<CanvasNode>>((_, node) => {
+    setHoveredNodeId(current => current === node.id ? null : current);
+  }, []);
+
+  const onEdgeContextMenu = useCallback<EdgeMouseHandler>((event, edge) => {
+    event.preventDefault();
+    setEdgeMenu({ x: event.clientX, y: event.clientY, id: edge.id });
+  }, []);
+  const onReconnectStart = useCallback((_: React.MouseEvent, edge: Edge) => {
+    reconnectingEdge.current = edge;
+  }, []);
+  const onReconnectEnd = useCallback(() => { reconnectingEdge.current = null; }, []);
+  const onConnectEnd = useCallback<OnConnectEnd>((event, state) => {
+    if (state.isValid || !state.fromNode || state.fromHandle?.type !== "source" || state.fromNode.data.locked) return;
+    if (!(event.target instanceof Element) || !event.target.closest(".react-flow__pane")) return;
+    const point = "changedTouches" in event ? event.changedTouches[0] : event;
+    setConnectionDrop({ x: point.clientX, y: point.clientY, source: state.fromNode.id });
+  }, []);
+  const isValidConnection = useCallback<IsValidConnection>((connection) => {
+    const source = nodesRef.current.find(node => node.id === connection.source);
+    const target = nodesRef.current.find(node => node.id === connection.target);
+    return canConnectCanvasNodes(source, target, edgesRef.current, nodesRef.current, reconnectingEdge.current);
+  }, []);
+
+  const onMoveStart = useCallback<OnMoveStart>((event) => {
+    if (event) {
+      if (event.type === "mousedown" && event instanceof MouseEvent && (event.button === 0 || event.button === 1)) {
+        nativePanButton.current = event.button;
+      }
+      viewportGestureActive.current = stage.current?.hasAttribute("data-large-canvas") === true;
+      manualViewportSerial.current += 1;
+      closeContextMenu();
+    }
+  }, [closeContextMenu]);
+  const onMove = useCallback<OnMove>((event, viewport) => {
+    if (event?.type === "mousemove" || event?.type === "touchmove") {
+      stage.current?.toggleAttribute("data-panning", true);
+    }
+    settleViewport(viewport);
+  }, [settleViewport]);
+  const onMoveEnd = useCallback<OnMove>((event, viewport) => {
+    if (event && nativePanButton.current === null) {
+      viewportGestureActive.current = false;
+      stage.current?.removeAttribute("data-panning");
+    }
+    if (!loading) pendingViewport.current = viewport;
+    settleViewport(viewport);
+  }, [loading, settleViewport]);
+
   const createEmptyGroup = (position: { x: number; y: number }) =>
     edit([
       ...nodesRef.current.map((node) => ({ ...node, selected: false })),
@@ -3489,6 +3922,34 @@ function CanvasEditor({
     ? []
     : contextMenu.kind === "node"
       ? [
+          ...(composerNode ? [
+            { id: "rounds", label: "生成记录", icon: <History />, onSelect: () => openRounds(composerNode.id) },
+            { id: "properties", label: "卡片属性", icon: <PanelRight />, onSelect: () => {
+              setPanelTab("props");
+              setShowInspector(true);
+            } },
+            { id: "locate", label: "定位卡片", icon: <Crosshair />, onSelect: () => locateNode(composerNode.id) },
+          ] : []),
+          ...(composerNode?.data.asset_version_id ? [{
+            id: "media-details",
+            label: "素材详情",
+            icon: <Eye />,
+            onSelect: () => onPreview(composerNode.data.asset_version_id!),
+          }] : []),
+          ...(selectedImage?.data.asset_version_id ? [{
+            id: "image-workflow",
+            label: "图片创作",
+            icon: <Pencil />,
+            disabled: imageEditingDisabled,
+            children: [
+              { id: "image-edit", label: "图片编辑", icon: <Pencil />, onSelect: () => composerAction("edit") },
+              { id: "image-reference", label: "参考生图", icon: <Images />, onSelect: () => composerAction("reference") },
+              { id: "image-mask", label: "局部重绘", icon: <Brush />, onSelect: () => composerAction("mask") },
+              { id: "image-parameters", label: "生成参数", icon: <SlidersHorizontal />, onSelect: () => composerAction("parameters") },
+              { id: "image-to-video", label: "以此图片为首帧生成视频", icon: <Video />,
+                onSelect: () => void addVideoGeneration({ x: imagePosition.x + imageSize.width + 100, y: imagePosition.y }, selectedImage.id) },
+            ],
+          }] : []),
           ...(hasSelectedGroup ? [{
             id: "ungroup",
             label: "解散分组",
@@ -3633,6 +4094,8 @@ function CanvasEditor({
                 onSelect: () => addVideoEnhance(workflowId, contextMenu.position),
               })),
               {id:"create-camera-motion",label:"运镜",icon:<Crosshair/>,onSelect:()=>setCameraPicker(contextMenu.position)},
+              {id:"create-seedance-prompt",label:"即梦动画提示词卡 (HITL)",icon:<Clapperboard/>,onSelect:()=>addSeedancePrompt(contextMenu.position)},
+              {id:"create-seedream-prompt",label:"Seedream 5.5 生图导演卡",icon:<Brush/>,onSelect:()=>addSeedreamPrompt(contextMenu.position)},
               ...(["character", "scene", "prop"] as SubjectKind[]).map(
                 (kind) => {
                   const Icon = subjectKindIcons[kind];
@@ -3697,161 +4160,69 @@ function CanvasEditor({
           ...historyMenuItems,
         ];
 
+  const radialItems: { id: string; label: string; icon: React.ReactNode; run: (at: { x: number; y: number }) => void }[] = [
+    { id: "image", label: "图像", icon: <Sparkles size={19} />, run: at => { addGeneration({ x: at.x - 180, y: at.y - 120 }); } },
+    { id: "video", label: "视频", icon: <Video size={19} />, run: at => { void addVideoGeneration({ x: at.x - 190, y: at.y - 120 }); } },
+    { id: "speech", label: "配音", icon: <Music2 size={19} />, run: at => { void addSpeechGeneration({ x: at.x - 180, y: at.y - 100 }); } },
+    { id: "text", label: "文字", icon: <Type size={19} />, run: at => addText({ x: at.x - 130, y: at.y - 95 }) },
+    { id: "character", label: "角色", icon: <UserRoundPlus size={19} />, run: at => addEmptySubject("character", { x: at.x - 140, y: at.y - 200 }) },
+    { id: "frame", label: "画框", icon: <Frame size={19} />, run: at => addFrame("16:9", { x: at.x - 240, y: at.y - 135 }) },
+    { id: "import", label: "导入", icon: <Upload size={19} />, run: at => openFilePicker(at) },
+  ];
+
+  const largeCanvas = guideConnectionNodes.length > maxUnculledNodes || displayedEdges.length > maxUnculledEdges;
   return (
-    <div className="canvas-workspace" data-history={historySerial}>
+    <div className="canvas-workspace" ref={workspaceRef} data-covered={covered ? "true" : undefined} data-history={historySerial} data-panel={showInspector ? "open" : "closed"} data-library={showLibrary ? "open" : "closed"}>
       {frameComparison && <FrameComparison
         key={`${frameComparisonSources?.originalVersionId}:${frameComparisonSources?.remakeVersionId}`}
         sources={frameComparisonSources} onClose={() => setFrameComparison(undefined)} />}
-      <header className="canvas-topbar">
-        <div className="canvas-title-area">
-          <button
-            className="canvas-icon-button back-button canvas-back-projects"
-            title="返回项目"
-            aria-label="保存并返回项目列表"
-            onClick={() => {
-              void flushCanvas().then(onBack).catch(error => setNotice(errorText(error)));
-            }}
-          >
-            <ArrowLeft size={19} />
-            <span>返回项目</span>
-          </button>
-          <CanvasProjectMenu
-            project={project}
-            nodes={workbenchNodes}
-            edgeCount={edges.length}
-            revision={revisionRef.current}
-            onProjectChange={onProjectChange}
-            onNavigate={async id => {
-              if (dirtyRef.current && !conflictRef.current) await flushCanvas();
-              if (dirtyRef.current) persistDraft();
-              window.location.hash = `/canvas/${encodeURIComponent(id)}`;
-            }}
-            onNotice={setNotice}
-          />
-        </div>
-        <div className="canvas-header-actions">
-          <ExitApplication beforeExit={flushCanvas} />
-          <div className="canvas-command-bar" role="group" aria-label="画布命令">
-            <span className={`canvas-save-status ${saveState}`}>
-              {saveState === "saved" ? (
-                <Check size={13} />
-              ) : saveState === "saving" ? (
-                <Loader2 className="spin" size={13} />
-              ) : (
-                <AlertCircle size={13} />
-              )}
-              {
-                {
-                  saved: "已保存",
-                  pending: "待保存",
-                  saving: "保存中",
-                  error: "保存失败",
-                  conflict: "版本冲突",
-                }[saveState]
-              }
-            </span>
-            {saveState === "error" && (
-              <button className="canvas-small-button" onClick={() => void save()}>
-                重试保存
-              </button>
-            )}
-            <button className="canvas-small-button" aria-haspopup="dialog" onClick={() => setShowScreenplay(true)}><BookOpen size={15}/><span>剧本</span></button>
-            <button className="canvas-small-button" onClick={()=>void flushCanvas().then(()=>setShowShare(true)).catch(error=>setNotice(errorText(error)))}><Share2 size={15}/><span>分享</span></button>
-            <button className="canvas-small-button canvas-production-button" onClick={()=>void flushCanvas().then(()=>setShowProduction(true)).catch(error=>setNotice(errorText(error)))}><Video size={15}/><span>分镜成片</span></button>
-            <button className="canvas-small-button" onClick={()=>void flushCanvas().then(()=>setShowCanvasRun(true)).catch(error=>setNotice(errorText(error)))}>自动编排</button>
-            <button className="canvas-small-button" onClick={()=>void flushCanvas().then(()=>setShowTimeline(true)).catch(error=>setNotice(errorText(error)))}>多轨剪辑</button>
-            <button className="canvas-small-button" onClick={()=>void flushCanvas().then(()=>{setLipSyncNodeId(selectedVideo?.id);setShowLipSync(true);}).catch(error=>setNotice(errorText(error)))}>口型同步</button>
-            <button className={`canvas-small-button ${showNavigator?"active":""}`} title="搜索画布节点" aria-label="搜索画布节点" aria-expanded={showNavigator} onClick={()=>setShowNavigator(value=>!value)}><Search size={15}/></button>
-            <button
-              className={`canvas-small-button canvas-panel-toggle ${showLibrary ? "active" : ""}`}
-              title="素材面板"
-              aria-label="素材面板"
-              aria-expanded={showLibrary}
-              onClick={() => setShowLibrary((value) => !value)}
-            >
-              <PanelLeft size={15} />
-              <span>素材</span>
-            </button>
-            <button
-              className={`canvas-small-button canvas-panel-toggle ${showInspector ? "active" : ""}`}
-              title="属性面板"
-              aria-label="属性面板"
-              aria-expanded={showInspector}
-              onClick={() => setShowInspector((value) => !value)}
-            >
-              <PanelRight size={15} />
-              <span>属性</span>
-            </button>
-            <button
-              className="canvas-small-button"
-              onClick={onOpenTasks}
-              aria-label="查看生成任务"
-            >
-              <ListChecks size={15} />
-              任务
-            </button>
-            <button
-              className="canvas-small-button canvas-comfy-button"
-              onClick={onOpenComfy}
-              aria-label="打开 ComfyUI 管理"
-              title="管理本地 ComfyUI 服务"
-            >
-              <CircuitBoard size={14} />
-              ComfyUI
-            </button>
-          </div>
-          <div
-            className="canvas-more-menu"
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget))
-                setShowMore(false);
-            }}
-          >
-            <button
-              className="canvas-icon-button"
-              title="更多"
-              aria-label="更多画布选项"
-              aria-expanded={showMore}
-              onClick={() => setShowMore((value) => !value)}
-            >
-              <Ellipsis size={20} />
-            </button>
+      {projectSlot && createPortal(
+        <CanvasProjectMenu
+          project={project}
+          nodes={workbenchNodes}
+          edgeCount={edges.length}
+          revision={revisionRef.current}
+          onProjectChange={onProjectChange}
+          onNavigate={async id => {
+            if (dirtyRef.current && !conflictRef.current) await flushCanvas();
+            if (dirtyRef.current) persistDraft();
+            window.location.hash = `/canvas/${encodeURIComponent(id)}`;
+          }}
+          onNotice={setNotice}
+        />, projectSlot)}
+      {statusSlot && createPortal(
+        <div className="canvas-status" role="group" aria-label="画布状态与命令">
+          <span className={`save-pill is-${saveState}`} role="status">
+            <i aria-hidden="true" />
+            {{ saved: "已保存到本地", pending: "待保存", saving: "正在写入本地…", error: "保存失败", conflict: "版本冲突" }[saveState]}
+          </span>
+          {saveState === "error" && <button className="chip" onClick={() => void save()}>重试保存</button>}
+          <span className="canvas-status-div" />
+          <button className="chip canvas-action" onClick={() => void flushCanvas().then(() => setShowProduction(true)).catch(error => setNotice(errorText(error)))}><Clapperboard size={14} />分镜成片</button>
+          <button className="chip canvas-action" onClick={() => void flushCanvas().then(() => setShowCanvasRun(true)).catch(error => setNotice(errorText(error)))}><WorkflowIcon size={14} />自动编排</button>
+          <button className="chip canvas-action" onClick={() => void flushCanvas().then(() => { setLipSyncNodeId(selectedVideo?.id); setShowLipSync(true); }).catch(error => setNotice(errorText(error)))}><Mic size={14} />口型同步</button>
+          <div className="canvas-more-menu" ref={moreRef} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setShowMore(false); }}>
+            <button className="chip icon" title="更多" aria-label="更多画布选项" aria-expanded={showMore} onClick={() => setShowMore(value => !value)}><Ellipsis size={16} /></button>
             {showMore && (
-              <div className="canvas-more-options">
-                <button
-                  onClick={() => {
-                    exportDraft();
-                    setShowMore(false);
-                  }}
-                >
-                  <Download size={14} />
-                  导出画布
-                </button>
-                <button onClick={()=>{setShowDrafts(true);setShowMore(false);}}><FolderOpen size={14}/>草稿恢复 / 导入 JSON</button>
-                <a href="#/workflows">
-                  工作流库
-                  <ChevronRight size={13} />
-                </a>
-                <a href="#/assets">
-                  全局资产库
-                  <ChevronRight size={13} />
-                </a>
-                <a href="#/settings">
-                  设置
-                  <ChevronRight size={13} />
-                </a>
-                <a href="#/trash">
-                  回收站
-                  <ChevronRight size={13} />
-                </a>
+              <div className="dropdown canvas-more-options">
+                {/* the canvas actions always live here too: inline chips fold away when the top bar is narrow */}
+                <span className="canvas-more-label">画布动作</span>
+                <button onClick={() => { setShowMore(false); (() => void flushCanvas().then(() => setShowProduction(true)).catch(error => setNotice(errorText(error))))(); }}><Clapperboard size={14} />分镜成片</button>
+                <button onClick={() => { setShowMore(false); (() => void flushCanvas().then(() => setShowCanvasRun(true)).catch(error => setNotice(errorText(error))))(); }}><WorkflowIcon size={14} />自动编排</button>
+                <button onClick={() => { setShowMore(false); (() => void flushCanvas().then(() => { setLipSyncNodeId(selectedVideo?.id); setShowLipSync(true); }).catch(error => setNotice(errorText(error))))(); }}><Mic size={14} />口型同步</button>
+                <span className="canvas-more-label">导入导出</span>
+                <button onClick={() => { exportDraft(); setShowMore(false); }}><Download size={14} />导出画布 JSON</button>
+                <button onClick={() => { setShowDrafts(true); setShowMore(false); }}><FolderOpen size={14} />草稿恢复 / 导入 JSON</button>
+                <a href={`/api/projects/${project.id}/export`} onClick={() => setShowMore(false)}><Package size={14} />导出项目包 .manju</a>
+                <button onClick={() => { setShowMore(false); onOpenTasks(); }}><ListChecks size={14} />全部生成任务</button>
+                <button onClick={() => { setShowMore(false); onOpenComfy(); }}><CircuitBoard size={14} />ComfyUI 引擎</button>
               </div>
             )}
           </div>
-        </div>
-      </header>
+        </div>, statusSlot)}
 
       <div className="canvas-main">
-        <aside className="canvas-library" hidden={!showLibrary}>
+        <aside className="canvas-library" ref={libraryRef} hidden={!showLibrary} inert={!showLibrary}>
           <div className="canvas-panel-heading">
             <h2>素材</h2>
             <div className="canvas-panel-heading-actions">
@@ -3866,7 +4237,8 @@ function CanvasEditor({
               <button
                 className="canvas-icon-button"
                 title="收起素材面板"
-                onClick={() => setShowLibrary(false)}
+                aria-label="收起素材面板"
+                onClick={closeLibrary}
               >
                 <X size={15} />
               </button>
@@ -4050,9 +4422,19 @@ function CanvasEditor({
         </aside>
 
         <main
-          className={`canvas-stage ${zoom<0.55?"is-overview":""} ${dragOver ? "is-drag-over" : ""}`}
+          className={`canvas-stage ${zoom<0.55?"is-overview":""} ${dragOver ? "is-drag-over" : ""} ${panActive ? "is-pan-mode" : ""}`}
+          data-large-canvas={largeCanvas || undefined}
+          data-dragging-cards={composerNode?.dragging || undefined}
           ref={stage}
           style={{"--port-size":String(Math.max(22,24/zoom))+"px"} as React.CSSProperties}
+          onDoubleClick={event => {
+            if (guideEnabled || loading || loadError) return;
+            if (!(event.target instanceof Element) || !event.target.closest(".react-flow__pane")) return;
+            const box = event.currentTarget.getBoundingClientRect();
+            // Keep the whole ring (radius ~130px with labels) inside the stage.
+            const clamp = (value: number, size: number) => Math.min(Math.max(value, 140), Math.max(140, size - 150));
+            setRadial({ x: clamp(event.clientX - box.left, box.width), y: clamp(event.clientY - box.top, box.height), flow: flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }) });
+          }}
           onDragOver={(event) => {
             if (
               event.dataTransfer.types.includes("Files") ||
@@ -4099,118 +4481,74 @@ function CanvasEditor({
         >
           <MediaRevisions.Provider value={mediaRevisions}>
             <Actions.Provider value={actions}>
-              <ReactFlow<CanvasNode>
-                onlyRenderVisibleElements
-                reconnectRadius={Math.max(12,14/zoom)}
-                elevateEdgesOnSelect
-                nodes={guideConnectionNodes}
-                edges={displayedEdges}
-                nodeTypes={nodeTypes}
-                edgeTypes={edgeTypes}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onNodeContextMenu={(event, node) =>
-                  openContextMenu(event, node)
-                }
-                onPaneContextMenu={(event) => openContextMenu(event)}
-                onNodeClick={(_,node) => {
-                  if(canvasPick){const options=getCanvasMedia().filter(item=>item.node_id===node.id && item.kind===canvasPick.kind);if(options.length===1){canvasPick.onChoose(options[0]);setCanvasPick(null);}else if(options.length>1)setPickOptions(options);else setNotice("请选择包含对应素材的卡片。");return;}
-                  suppressSelectionPan.current = null;
-                  closeContextMenu();
-                }}
-                onPaneClick={() => {
-                  suppressSelectionPan.current = null;
-                  closeContextMenu();
-                }}
-                onConnect={onConnect}
-                onReconnectStart={(_,edge)=>{reconnectingEdge.current=edge;}}
-                onReconnectEnd={()=>{reconnectingEdge.current=null;}}
-                onReconnect={reconnectCanvasEdge}
-                onEdgeContextMenu={(event,edge)=>{event.preventDefault();setEdgeMenu({x:event.clientX,y:event.clientY,id:edge.id});}}
-                onConnectEnd={(event,state)=>{
-                  if (state.isValid || !state.fromNode || state.fromHandle?.type!=="source") return;
-                  if (!(event.target instanceof Element) || !event.target.closest(".react-flow__pane")) return;
-                  const point="changedTouches" in event ? event.changedTouches[0] : event;
-                  if (!state.fromNode.data.locked) setConnectionDrop({x:point.clientX,y:point.clientY,source:state.fromNode.id});
-                }}
-                isValidConnection={connection=>{
-                  const source=nodesRef.current.find(node=>node.id===connection.source),target=nodesRef.current.find(node=>node.id===connection.target);
-                  return canConnectCanvasNodes(source, target, edgesRef.current, nodesRef.current, reconnectingEdge.current);
-                }}
-                defaultEdgeOptions={{
-                  type: "default",
-                  style: { stroke: "#565d60", strokeWidth: 1.2 },
-                  labelStyle: { fill: "#cbd1ca", fontSize: 12 },
-                  labelBgStyle: { fill: "#202323" },
-                }}
-                connectionLineType={ConnectionLineType.Bezier}
-                connectionLineStyle={{ stroke: "#86adff", strokeWidth: 1.5 }}
-                connectOnClick
-                connectionRadius={24}
-                onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
-                onNodeMouseLeave={(_, node) =>
-                  setHoveredNodeId((current) =>
-                    current === node.id ? null : current,
-                  )
-                }
-                onNodeDragStart={() => {
-                  remember();
-                  interactingRef.current = true;
-                }}
-                onNodeDragStop={finishInteraction}
-                onSelectionDragStart={() => {
-                  remember();
-                  interactingRef.current = true;
-                }}
-                onSelectionDragStop={finishInteraction}
-                onNodeDoubleClick={(_, node) => {
-                  if(node.data.generation?.workflow_id==='builtin-latentsync15-local'){void flushCanvas().then(()=>{setLipSyncNodeId(node.id);setShowLipSync(true);}).catch(error=>setNotice(errorText(error)));return;}
-                  if (node.type === "media" && node.data.asset_version_id)
-                    onPreview(node.data.asset_version_id);
-                  if(node.data.shot)void flushCanvas().then(()=>setShowProduction(true)).catch(error=>setNotice(errorText(error)));
-                }}
-                onMoveStart={(event) => {
-                  if (event) {
-                    manualViewportSerial.current += 1;
-                    closeContextMenu();
-                  }
-                }}
-                onMoveEnd={(_, viewport) => {
-                  settleViewport(viewport);
-                  if (
-                    !loading &&
-                    JSON.stringify(viewportRef.current) !==
-                      JSON.stringify(viewport)
-                  ) {
-                    viewportRef.current = viewport;
-                    try { localStorage.setItem(viewKey, JSON.stringify(viewport)); }
-                    catch { /* Browsing does not depend on storage availability. */ }
-                  }
-                }}
-                onMove={(_, viewport) => settleViewport(viewport)}
-                defaultViewport={initialViewport}
-                minZoom={0.12}
-                maxZoom={8}
-                deleteKeyCode={null}
-                selectionOnDrag={tool === "select"}
-                panOnDrag={tool === "pan" ? [0, 1] : [1]}
-                panOnScroll={false}
-                zoomOnScroll
-                zoomOnPinch
-                selectionMode={SelectionMode.Partial}
-                multiSelectionKeyCode={["Shift", "Control", "Meta"]}
-                panActivationKeyCode="Space"
-                colorMode="dark"
-                proOptions={{ hideAttribution: true }}
-                elevateNodesOnSelect={false}
-              >
-                <Background
-                  variant={BackgroundVariant.Dots}
-                  color="var(--canvas-grid)"
-                  gap={22}
-                  size={0.9}
-                />
-              </ReactFlow>
+              <CanvasNearbyPreviews projectId={project.id} enabled={largeCanvas && !covered} contentNodes={workbenchNodes} revisions={mediaRevisions}>
+              <CanvasEdgeViewport moving={largeCanvas && (movingLargeNodes || navigatingLargeCanvas)}>
+                <ReactFlow<CanvasNode>
+                  onlyRenderVisibleElements={largeCanvas}
+                  reconnectRadius={Math.max(12,14/zoom)}
+                  zIndexMode="manual"
+                  nodes={guideConnectionNodes}
+                  edges={displayedEdges}
+                  nodeTypes={nodeTypes}
+                  edgeTypes={edgeTypes}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onNodeContextMenu={openContextMenu}
+                  onPaneContextMenu={openContextMenu}
+                  onNodeClick={onNodeClick}
+                  onPaneClick={closeContextMenu}
+                  onConnect={onConnect}
+                  onReconnectStart={onReconnectStart}
+                  onReconnectEnd={onReconnectEnd}
+                  onReconnect={reconnectCanvasEdge}
+                  onEdgeContextMenu={onEdgeContextMenu}
+                  onConnectEnd={onConnectEnd}
+                  isValidConnection={isValidConnection}
+                  defaultEdgeOptions={defaultEdgeOptions}
+                  connectionLineType={ConnectionLineType.Bezier}
+                  connectionLineStyle={connectionLineStyle}
+                  connectOnClick
+                  connectionRadius={32}
+                  onNodeMouseEnter={onNodeMouseEnter}
+                  onNodeMouseLeave={onNodeMouseLeave}
+                  onNodeDragStart={beginInteraction}
+                  onNodeDragStop={finishInteraction}
+                  onSelectionDragStart={beginInteraction}
+                  onSelectionDragStop={finishInteraction}
+                  onNodeDoubleClick={onNodeDoubleClick}
+                  onMoveStart={onMoveStart}
+                  onMoveEnd={onMoveEnd}
+                  onMove={onMove}
+                  defaultViewport={initialViewport}
+                  minZoom={0.12}
+                  maxZoom={8}
+                  deleteKeyCode={null}
+                  selectionOnDrag={!panActive}
+                  panOnDrag={panActive ? true : middleButtonPan}
+                  panOnScroll={false}
+                  zoomOnScroll
+                  zoomOnPinch
+                  selectionMode={SelectionMode.Partial}
+                  multiSelectionKeyCode={covered ? null : multiSelectionKeys}
+                  panActivationKeyCode={covered ? null : "Space"}
+                  selectionKeyCode={covered ? null : undefined}
+                  zoomActivationKeyCode={covered ? null : undefined}
+                  disableKeyboardA11y={covered}
+                  zoomOnDoubleClick={false}
+                  colorMode={isLightPalette(palette) ? "light" : "dark"}
+                  proOptions={flowProOptions}
+                  elevateNodesOnSelect={false}
+                >
+                  <Background
+                    id="table-dots"
+                    variant={BackgroundVariant.Dots}
+                    color="var(--canvas-grid)"
+                    gap={24}
+                    size={1.6}
+                  />
+                </ReactFlow>
+              </CanvasEdgeViewport>
+              </CanvasNearbyPreviews>
             </Actions.Provider>
           </MediaRevisions.Provider>
           {guideEnabled && !loading && !loadError && (
@@ -4282,230 +4620,129 @@ function CanvasEditor({
               </span>
             </div>
           )}
-          {selectedImage?.data.asset_version_id && !loading && (
-            <div
-              ref={imageTools}
-              className="canvas-image-tools nodrag nopan nowheel"
-              role="toolbar"
-              aria-label="图片操作"
-              style={{
-                left: imageToolsLeft,
-                top: imageToolsTop,
-                maxWidth: availableOverlayWidth,
-                visibility: imageVisible ? "visible" : "hidden",
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
-              onDoubleClick={(event) => event.stopPropagation()}
-            >
-              <button
-                className={
-                  (selectedImage.data.generation?.mode || "edit") === "edit"
-                    ? "is-active"
-                    : ""
-                }
-                disabled={imageEditingDisabled}
-                onClick={() => composerAction("edit")}
-                title="用文字编辑当前图片"
-              >
-                <Pencil size={15} />
-                <span>图片编辑</span>
-              </button>
-              <button
-                className={
-                  selectedImage.data.generation?.mode === "reference"
-                    ? "is-active"
-                    : ""
-                }
-                disabled={imageEditingDisabled}
-                onClick={() => composerAction("reference")}
-                title="以当前图片作为参考生成"
-              >
-                <Images size={15} />
-                <span>参考生图</span>
-              </button>
-              <button
-                disabled={imageEditingDisabled}
-                onClick={() => composerAction("mask")}
-                title="绘制蒙版，仅重绘指定区域"
-              >
-                <Brush size={15} />
-                <span>局部重绘</span>
-              </button>
-              <button disabled={imageEditingDisabled} title="以当前图片为首帧生成视频" onClick={()=>addVideoGeneration({x:imagePosition.x+imageSize.width+100,y:imagePosition.y},selectedImage.id)}><Video size={15}/><span>生成视频</span></button>
-              <span className="canvas-image-tools-divider" />
-              <button
-                className="icon-only"
-                disabled={imageEditingDisabled}
-                onClick={() => composerAction("parameters")}
-                aria-label="调整生成参数"
-                title="生成参数"
-              >
-                <SlidersHorizontal size={16} />
-              </button>
-              <a
-                className="icon-only"
-                href={mediaUrl(
-                  selectedImage.data.asset_version_id,
-                  "original",
-                  true,
+          {!loading && !loadError && !guideEnabled && composerNode && (
+            <CanvasCardControls key={composerNode.id} panelRef={composerAnchor} inset={controlInset}
+              anchor={{...imagePosition, ...imageSize}} expanded={editorExpanded} toolbar={
+                <>
+                  {composerNode.data.asset_version_id && <button ref={previewTrigger} type="button" className="card-control-preview" aria-label="预览"
+                    onClick={() => openMedia(composerNode.id, composerNode.data.asset_version_id!)}>
+                    <Eye size={15} /><span>预览</span>
+                  </button>}
+                  <button ref={editorTrigger} type="button" aria-label="编辑卡片" aria-expanded={editorExpanded}
+                    onClick={() => {
+                      setEditorOpen({ id: composerNode.id, value: !editorExpanded });
+                      if (!editorExpanded) requestAnimationFrame(() => {
+                        const prompt = composerAnchor.current?.querySelector<HTMLElement>(
+                          '.card-control-body [contenteditable="true"], .card-control-body textarea:not([disabled])',
+                        );
+                        prompt?.focus({ preventScroll: true });
+                      });
+                    }}>
+                    <Pencil size={15} /><span>编辑</span>
+                  </button>
+                  <button type="button" title="更多卡片操作" aria-label="更多卡片操作" aria-haspopup="menu"
+                    onClick={event => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      setContextMenu({ x: rect.left, y: rect.bottom + 6,
+                        position: flow.screenToFlowPosition({ x: rect.right, y: rect.bottom }), kind: "node" });
+                    }}>
+                    <Ellipsis size={17} /><span>更多</span>
+                  </button>
+                </>
+              }>
+              <header className="card-editor-heading">
+                <div>
+                  <h2>{selectedVideo ? "视频编辑" : selectedAudio ? "配音编辑" : "图片编辑"}</h2>
+                  <p title={composerNode.data.title}>{composerNode.data.title || "未命名卡片"}</p>
+                </div>
+                <button type="button" className="button secondary" aria-label="收起编辑"
+                  onClick={() => {
+                    setEditorOpen({ id: composerNode.id, value: false });
+                    editorTrigger.current?.focus();
+                  }}>收起<ChevronUp size={14} /></button>
+              </header>
+              <div className="card-control-body">
+                <ErrorBoundary compact resetKey={composerNode.id} title="卡片编辑面板读取异常">
+                {selectedVideo && selectedVideoWorkflow !== "builtin-latentsync15-local" && (
+                  <div className="canvas-av-composer">
+                    {selectedEnhanceWorkflow && selectedVideo.data.generation ? (
+                      <VideoEnhanceComposer
+                        key={`${selectedVideo.id}:${selectedEnhanceWorkflow}`}
+                        projectId={project.id}
+                        nodeId={selectedVideo.id}
+                        workflowId={selectedEnhanceWorkflow}
+                        draft={selectedVideo.data.generation}
+                        locked={selectedVideo.data.locked}
+                        input={enhanceInputs?.video}
+                        getInput={() => resolveVideoEnhanceInput(nodesRef.current, edgesRef.current, selectedVideo.id)}
+                        logo={enhanceInputs?.logo}
+                        getLogo={() => resolveVideoEnhanceInput(nodesRef.current, edgesRef.current, selectedVideo.id, "image")}
+                        mediaRevisions={mediaRevisions}
+                        onPreview={onPreview}
+                        onChange={patch => {
+                          const current = nodesRef.current.find(node => node.id === selectedVideo.id)?.data.generation;
+                          if (current?.workflow_id === selectedEnhanceWorkflow) updateData(selectedVideo.id, { generation: { ...current, ...patch } });
+                        }}
+                        onBeginEdit={remember}
+                        onBeforeSubmit={flushCanvas}
+                      />
+                    ) : <>
+                      {referenceChanges(selectedVideo)}
+                      <VideoComposer key={selectedVideo.id} projectId={project.id} nodeId={selectedVideo.id} draft={selectedVideo.data.generation} locked={selectedVideo.data.locked} cameraMotionLabel={selectedVideoMotion && cameraMotionLabel(selectedVideoMotion)} canvasReferences={videoReferences} onChange={draft=>updateData(selectedVideo.id,{generation:draft})} onBeginEdit={remember} onBeforeSubmit={flushCanvas} onRemoveConnections={ids=>edit(nodesRef.current,edgesRef.current.filter(edge=>!ids.includes(edge.id)||edgeLocked(edge,nodesRef.current)))} onAssetsChange={onAssetsChange}/>
+                    </>}
+                  </div>
                 )}
-                download={selectedImage.data.title || "图片"}
-                aria-label="下载当前图片"
-                title="下载当前图片原件"
-              >
-                <Download size={16} />
-              </a>
-              <button
-                className={`icon-only ${showInspector ? "is-active" : ""}`}
-                onClick={() => setShowInspector((value) => !value)}
-                aria-label="查看图片属性"
-                title="图片属性"
-              >
-                <PanelRight size={16} />
-              </button>
-              <button
-                className="icon-only"
-                aria-label="图片更多操作"
-                title="更多操作"
-                onClick={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  suppressSelectionPan.current = selectedImage.id;
-                  setContextMenu({
-                    x: rect.right - 254,
-                    y: rect.bottom + 8,
-                    position: flow.screenToFlowPosition({
-                      x: rect.right,
-                      y: rect.bottom,
-                    }),
-                    kind: "node",
-                  });
-                }}
-              >
-                <Ellipsis size={18} />
-              </button>
-            </div>
-          )}
-          {selectedVideo && showVideoEnhanceActions && !loading && (
-            <div ref={imageTools} className="canvas-image-tools nodrag nopan nowheel" role="toolbar" aria-label="视频后期"
-              style={{ left: imageToolsLeft, top: imageToolsTop, maxWidth: availableOverlayWidth, visibility: imageVisible ? "visible" : "hidden" }}
-              onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-              {videoEnhanceTools.map(({ workflowId, Icon }) => (
-                <button key={workflowId} type="button" onClick={() => addVideoEnhance(workflowId, undefined, selectedVideo.id)}>
-                  <Icon size={15} /><span>{videoEnhanceLabels[workflowId]}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {selectedVideo && selectedVideoWorkflow !== "builtin-latentsync15-local" && !loading && (
-            <div ref={composerAnchor} className="video-composer-anchor" style={{ left: composerLeft, top: composerTop, width: composerWidth, maxHeight: composerMaxHeight, visibility: imageVisible ? "visible" : "hidden" }}>
-              <div className="canvas-av-composer">
-                {selectedEnhanceWorkflow && selectedVideo.data.generation ? (
-                  <VideoEnhanceComposer
-                    key={`${selectedVideo.id}:${selectedEnhanceWorkflow}`}
+                {selectedVideo?.data.generation?.workflow_id==='builtin-latentsync15-local' && <section className="video-composer dock-lipsync" aria-label="口型节点"><strong>LatentSync · 口型同步</strong><p>此卡片保存视频、配音与人脸定位参数。</p><button className="button secondary" onClick={()=>void flushCanvas().then(()=>{setLipSyncNodeId(selectedVideo.id);setShowLipSync(true);}).catch(error=>setNotice(errorText(error)))}>编辑口型节点</button></section>}
+                {selectedAudio && <div className="canvas-av-composer">{referenceChanges(selectedAudio)}<AudioComposer key={selectedAudio.id} projectId={project.id} nodeId={selectedAudio.id} draft={selectedAudio.data.generation} locked={selectedAudio.data.locked} canvasReferences={videoReferences} onChange={draft=>updateData(selectedAudio.id,{generation:draft})} onBeginEdit={remember} onBeforeSubmit={flushCanvas} onRemoveConnections={ids=>edit(nodesRef.current,edgesRef.current.filter(edge=>!ids.includes(edge.id)||edgeLocked(edge,nodesRef.current)))} onAssetsChange={onAssetsChange}/></div>}
+                {selectedImage && (
+                  <GenerationComposer
+                    key={selectedImage.id}
                     projectId={project.id}
-                    nodeId={selectedVideo.id}
-                    workflowId={selectedEnhanceWorkflow}
-                    draft={selectedVideo.data.generation}
-                    locked={selectedVideo.data.locked}
-                    input={resolveVideoEnhanceInput(nodes, edges, selectedVideo.id)}
-                    getInput={() => resolveVideoEnhanceInput(nodesRef.current, edgesRef.current, selectedVideo.id)}
-                    logo={resolveVideoEnhanceInput(nodes, edges, selectedVideo.id, "image")}
-                    getLogo={() => resolveVideoEnhanceInput(nodesRef.current, edgesRef.current, selectedVideo.id, "image")}
-                    mediaRevisions={mediaRevisions}
-                    onPreview={onPreview}
-                    onChange={patch => {
-                      const current = nodesRef.current.find(node => node.id === selectedVideo.id)?.data.generation;
-                      if (current?.workflow_id === selectedEnhanceWorkflow) updateData(selectedVideo.id, { generation: { ...current, ...patch } });
+                    nodeId={selectedImage.id}
+                    title={selectedImage.data.title || "图片创作"}
+                    versionId={(selectedImage.data.generation?.mode==="edit" ? selectedImage.data.generation?.edit_base_version_id : undefined) || selectedImage.data.asset_version_id}
+                    draft={selectedImage.data.generation}
+                    connections={generationConnections}
+                    unresolvedConnections={unresolvedEdges.length}
+                    onConfirmConnections={(role)=>edit(nodesRef.current,edgesRef.current.map(edge=>unresolvedEdges.some(item=>item.id===edge.id) && !edgeLocked(edge,nodesRef.current) ? {...edge,data:{...edge.data,role}}:edge))}
+                    onUpdateReference={(reference)=>{
+                      const source=nodesRef.current.find(node=>node.id===reference.node_id);
+                      if (!source?.data.asset_version_id || !selectedImage) return;
+                      remember();
+                      updateData(selectedImage.id,{generation:{...selectedImage.data.generation!,references:(selectedImage.data.generation?.references||[]).map(ref=>(ref.id || "ref-"+ref.version_id)===(reference.id || "ref-"+reference.version_id) ? {...ref,id:ref.id || "ref-"+ref.version_id,version_id:ref.source!=="connection" && source.data.subject?.image_version_ids.includes(ref.version_id) ? ref.version_id : source.data.asset_version_id!,description:source.data.subject?.description || ref.description}:ref)}});
                     }}
+                    canvasReferences={canvasReferences}
+                    sourceImages={imageSources.images}
+                    sourceDescriptions={imageSources.descriptions}
+                    sourceVersions={imageSources.versions}
+                    locked={!!selectedImage.data.locked}
+                    position={{
+                      x: imagePosition.x + imageSize.width + 90,
+                      y: imagePosition.y,
+                    }}
+                    onChange={updateGenerationDraft}
                     onBeginEdit={remember}
+                    onRemoveConnections={removeGenerationConnections}
                     onBeforeSubmit={flushCanvas}
+                    onReveal={(id) => {
+                      const node = nodesRef.current.find((item) => item.id === id);
+                      if (!node) {
+                        void synchronizeGeneration().then(() =>
+                          flow.fitView({ nodes: [{ id }], padding: 0.3, maxZoom: 1, duration: 300 }),
+                        );
+                        return;
+                      }
+                      replace(nodesRef.current.map((item) => ({ ...item, selected: item.id === id })));
+                      void flow.fitView({ nodes: [{ id }], padding: 0.4, maxZoom: 1, duration: 300 });
+                    }}
+                    onAssetsChange={onAssetsChange}
                   />
-                ) : <>
-                  {referenceChanges(selectedVideo)}
-                  <VideoComposer key={selectedVideo.id} projectId={project.id} nodeId={selectedVideo.id} draft={selectedVideo.data.generation} locked={selectedVideo.data.locked} cameraMotionLabel={selectedVideoMotion && cameraMotionLabel(selectedVideoMotion)} canvasReferences={videoReferences} onChange={draft=>updateData(selectedVideo.id,{generation:draft})} onBeginEdit={remember} onBeforeSubmit={flushCanvas} onRemoveConnections={ids=>edit(nodesRef.current,edgesRef.current.filter(edge=>!ids.includes(edge.id)||edgeLocked(edge,nodesRef.current)))} onAssetsChange={onAssetsChange}/>
-                </>}
+                )}
+                </ErrorBoundary>
               </div>
-            </div>
+            </CanvasCardControls>
           )}
-          {selectedVideo?.data.generation?.workflow_id==='builtin-latentsync15-local' && !loading && <div className="video-composer-anchor" style={{left:composerLeft,top:composerTop,width:composerWidth,visibility:imageVisible?'visible':'hidden'}}><section className="video-composer nodrag nopan nowheel" aria-label="口型节点"><strong>LatentSync · 口型同步</strong><p>此卡片保存视频、配音与人脸定位参数。</p><button className="button secondary" onClick={()=>void flushCanvas().then(()=>{setLipSyncNodeId(selectedVideo.id);setShowLipSync(true);}).catch(error=>setNotice(errorText(error)))}>编辑口型节点</button></section></div>}
-          {selectedAudio && !loading && <div ref={composerAnchor} className="video-composer-anchor" style={{left:composerLeft,top:composerTop,width:composerWidth,maxHeight:composerMaxHeight,visibility:imageVisible?"visible":"hidden"}}><div className="canvas-av-composer">{referenceChanges(selectedAudio)}<AudioComposer key={selectedAudio.id} projectId={project.id} nodeId={selectedAudio.id} draft={selectedAudio.data.generation} locked={selectedAudio.data.locked} canvasReferences={videoReferences.filter(r=>r.media_type==="audio"&&r.node_id!==selectedAudio.id)} onChange={draft=>updateData(selectedAudio.id,{generation:draft})} onBeginEdit={remember} onBeforeSubmit={flushCanvas} onRemoveConnections={ids=>edit(nodesRef.current,edgesRef.current.filter(edge=>!ids.includes(edge.id)||edgeLocked(edge,nodesRef.current)))} onAssetsChange={onAssetsChange}/></div></div>}
-          {selectedImage && !loading && (
-            <div
-              ref={composerAnchor}
-              className="generation-anchor"
-              style={{
-                left: composerLeft,
-                top: composerTop,
-                width: composerWidth,
-                maxHeight: composerMaxHeight,
-                visibility: imageVisible ? "visible" : "hidden",
-              }}
-            >
-              <GenerationComposer
-                key={selectedImage.id}
-                projectId={project.id}
-                nodeId={selectedImage.id}
-                title={selectedImage.data.title || "图片创作"}
-                versionId={(selectedImage.data.generation?.mode==="edit" ? selectedImage.data.generation?.edit_base_version_id : undefined) || selectedImage.data.asset_version_id}
-                draft={selectedImage.data.generation}
-                connections={generationConnections}
-                unresolvedConnections={unresolvedEdges.length}
-                onConfirmConnections={(role)=>edit(nodesRef.current,edgesRef.current.map(edge=>unresolvedEdges.some(item=>item.id===edge.id) && !edgeLocked(edge,nodesRef.current) ? {...edge,data:{...edge.data,role}}:edge))}
-                onUpdateReference={(reference)=>{
-                  const source=nodesRef.current.find(node=>node.id===reference.node_id);
-                  if (!source?.data.asset_version_id || !selectedImage) return;
-                  remember();
-                  updateData(selectedImage.id,{generation:{...selectedImage.data.generation!,references:(selectedImage.data.generation?.references||[]).map(ref=>(ref.id || "ref-"+ref.version_id)===(reference.id || "ref-"+reference.version_id) ? {...ref,id:ref.id || "ref-"+ref.version_id,version_id:ref.source!=="connection" && source.data.subject?.image_version_ids.includes(ref.version_id) ? ref.version_id : source.data.asset_version_id!,description:source.data.subject?.description || ref.description}:ref)}});
-                }}
-                canvasReferences={canvasReferences}
-                sourceImages={Object.fromEntries(nodes.map(node=>[node.id,node.data.subject?.image_version_ids || [node.data.asset_version_id].filter(Boolean) as string[]]))}
-                sourceDescriptions={Object.fromEntries(nodes.filter(node=>node.data.subject).map(node=>[node.id,node.data.subject!.description]))}
-                sourceVersions={Object.fromEntries(nodes.filter(node=>node.data.asset_version_id).map(node=>[node.id,node.data.asset_version_id!]))}
-                locked={!!selectedImage.data.locked}
-                position={{
-                  x: imagePosition.x + imageSize.width + 90,
-                  y: imagePosition.y,
-                }}
-                onChange={updateGenerationDraft}
-                onBeginEdit={remember}
-                onRemoveConnections={removeGenerationConnections}
-                onBeforeSubmit={flushCanvas}
-                onReveal={(id) => {
-                  const node = nodesRef.current.find((item) => item.id === id);
-                  if (!node) {
-                    void synchronizeGeneration().then(() =>
-                      flow.fitView({
-                        nodes: [{ id }],
-                        padding: 0.3,
-                        maxZoom: 1,
-                        duration: 300,
-                      }),
-                    );
-                    return;
-                  }
-                  replace(
-                    nodesRef.current.map((item) => ({
-                      ...item,
-                      selected: item.id === id,
-                    })),
-                  );
-                  void flow.fitView({
-                    nodes: [{ id }],
-                    padding: 0.4,
-                    maxZoom: 1,
-                    duration: 300,
-                  });
-                }}
-                onAssetsChange={onAssetsChange}
-              />
-            </div>
-          )}
-          {loading && (
-            <div className="canvas-loading">
-              <Loader2 className="spin" size={22} />
-              <span>正在打开画布</span>
-            </div>
-          )}
+          {loading && <Loading canvas />}
           {loadError && (
             <div className="canvas-loading">
               <AlertCircle size={24} />
@@ -4524,171 +4761,157 @@ function CanvasEditor({
               <span>松开，将素材放到这里</span>
             </div>
           )}
-          <div className="canvas-toolbar">
-            <button title="导演工具箱 · 运镜" aria-label="导演工具箱 · 运镜" onClick={() => setCameraPicker(centerPosition())}><Crosshair size={19}/></button>
-            <button title="生成视频" onClick={()=>addVideoGeneration()}><Video size={19}/></button>
-            {videoEnhanceTools.map(({ workflowId, Icon }) => (
-              <button key={workflowId} title={videoEnhanceLabels[workflowId]} aria-label={videoEnhanceLabels[workflowId]}
-                onClick={() => addVideoEnhance(workflowId, undefined, canEnhanceSelectedVideo ? selectedVideo?.id : undefined)}><Icon size={19} /></button>
-            ))}
-            <button title="人物配音" onClick={()=>addSpeechGeneration()}><Music2 size={19}/></button>
-            <button
-              className="canvas-generate-tool"
-              title="生成图片"
-              onClick={() => addGeneration()}
-            >
-              <Sparkles size={19} />
-            </button>
-            <button
-              title="选择 V"
-              className={tool === "select" ? "active" : ""}
-              onClick={() => setTool("select")}
-            >
-              <MousePointer2 size={19} />
-            </button>
-            <button
-              title="平移画布，也可按住空格"
-              className={tool === "pan" ? "active" : ""}
-              onClick={() => setTool("pan")}
-            >
-              <Expand size={19} />
-            </button>
-            <span className="toolbar-divider" />
-            <button title="文字 T" onClick={() => addText()}>
-              <Type size={20} />
-            </button>
-            <div className="canvas-frame-menu">
-              <button
-                title="新建主体"
-                aria-label="新建主体"
-                aria-expanded={showSubjects}
-                className={showSubjects ? "active" : ""}
-                onClick={() => {
-                  setShowSubjects(!showSubjects);
-                  setShowFrames(false);
-                }}
-              >
-                <UserRoundPlus size={19} />
-              </button>
+          {/* 工具脊 · the creation spine: everything that puts something on the table */}
+          <div className="canvas-spine nodrag nopan" ref={spineRef} role="toolbar" aria-orientation="vertical" aria-label="画布工具" onPointerDown={event => event.stopPropagation()}>
+            <button className={`spine-btn ${showLibrary ? "is-on" : ""}`} aria-expanded={showLibrary} data-tip="素材与主体抽屉" aria-label="素材与主体抽屉" onClick={() => showLibrary ? closeLibrary() : setShowLibrary(true)}><PanelLeft size={18} /></button>
+            <span className="spine-sep" />
+            <span className="spine-label">放置</span>
+            <button className="spine-btn is-make" data-tip="图片创作卡" aria-label="图片创作卡" onClick={() => addGeneration()}><Sparkles size={18} /></button>
+            <button className="spine-btn is-make" data-tip="视频创作卡" aria-label="视频创作卡" onClick={() => addVideoGeneration()}><Video size={18} /></button>
+            <button className="spine-btn is-make" data-tip="人物配音" aria-label="人物配音" onClick={() => addSpeechGeneration()}><Music2 size={18} /></button>
+            <button className="spine-btn" data-tip="文字 T" aria-label="文字" onClick={() => addText()}><Type size={18} /></button>
+            <div className="spine-fly">
+              <button className={`spine-btn ${showSubjects ? "is-on" : ""}`} data-tip="新建主体" aria-label="新建主体" aria-expanded={showSubjects}
+                onClick={() => { setShowSubjects(!showSubjects); setShowFrames(false); setShowEnhance(false); }}><UserRoundPlus size={18} /></button>
               {showSubjects && (
-                <div className="canvas-frame-options canvas-subject-options">
-                  {(["character", "scene", "prop"] as SubjectKind[]).map(
-                    (kind) => {
-                      const Icon = subjectKindIcons[kind];
-                      return (
-                        <button
-                          key={kind}
-                          onClick={() => addEmptySubject(kind)}
-                        >
-                          <Icon size={15} />
-                          {subjectKindNames[kind]}
-                        </button>
-                      );
-                    },
-                  )}
+                <div className="dropdown spine-flyout" role="menu">
+                  <span className="spine-flyout-title">新建主体</span>
+                  {(["character", "scene", "prop"] as SubjectKind[]).map(kind => {
+                    const Icon = subjectKindIcons[kind];
+                    return <button key={kind} role="menuitem" onClick={() => { addEmptySubject(kind); setShowSubjects(false); }}><Icon size={15} />{subjectKindNames[kind]}</button>;
+                  })}
                 </div>
               )}
             </div>
-            <div className="canvas-frame-menu">
-              <button
-                title="添加画框"
-                className={showFrames ? "active" : ""}
-                onClick={() => {
-                  setShowFrames(!showFrames);
-                  setShowSubjects(false);
-                }}
-              >
-                <Frame size={19} />
-              </button>
+            <div className="spine-fly">
+              <button className={`spine-btn ${showEnhance ? "is-on" : ""}`} data-tip="视频后期 · 运镜" aria-label="视频后期" aria-expanded={showEnhance}
+                onClick={() => { setShowEnhance(!showEnhance); setShowFrames(false); setShowSubjects(false); }}><Scaling size={18} /></button>
+              {showEnhance && (
+                <div className="dropdown spine-flyout" role="menu">
+                  <span className="spine-flyout-title">视频后期</span>
+                  {videoEnhanceTools.map(({ workflowId, Icon }) => (
+                    <button key={workflowId} role="menuitem" onClick={() => { addVideoEnhance(workflowId, undefined, canEnhanceSelectedVideo ? selectedVideo?.id : undefined); setShowEnhance(false); }}><Icon size={15} />{videoEnhanceLabels[workflowId]}</button>
+                  ))}
+                  <button role="menuitem" onClick={() => { setCameraPicker(centerPosition()); setShowEnhance(false); }}><Crosshair size={15} />导演工具箱 · 运镜</button>
+                  <button role="menuitem" onClick={() => { addSeedancePrompt(centerPosition()); setShowEnhance(false); }}><Clapperboard size={15} />即梦动画提示词卡 (HITL)</button>
+                  <button role="menuitem" onClick={() => { addSeedreamPrompt(centerPosition()); setShowEnhance(false); }}><Brush size={15} />Seedream 5.5 生图导演卡</button>
+                </div>
+              )}
+            </div>
+            <div className="spine-fly">
+              <button className={`spine-btn ${showFrames ? "is-on" : ""}`} data-tip="添加画框" aria-label="添加画框" aria-expanded={showFrames}
+                onClick={() => { setShowFrames(!showFrames); setShowSubjects(false); setShowEnhance(false); }}><Frame size={18} /></button>
               {showFrames && (
-                <div className="canvas-frame-options">
-                  <button onClick={() => addFrame("16:9")}>横屏 16:9</button>
-                  <button onClick={() => addFrame("9:16")}>竖屏 9:16</button>
+                <div className="dropdown spine-flyout" role="menu">
+                  <span className="spine-flyout-title">画框</span>
+                  <button role="menuitem" onClick={() => { addFrame("16:9"); setShowFrames(false); }}>横屏画框 16:9</button>
+                  <button role="menuitem" onClick={() => { addFrame("9:16"); setShowFrames(false); }}>竖屏画框 9:16</button>
                 </div>
               )}
             </div>
-            <button
-              title="导入素材"
-              onClick={() => openFilePicker()}
-              disabled={uploadProgress !== null}
-            >
-              <ImageIcon size={20} />
-            </button>
+            <button className="spine-btn" data-tip="导入素材" aria-label="导入素材" onClick={() => openFilePicker()} disabled={uploadProgress !== null}><Upload size={18} /></button>
+            <span className="spine-sep" />
+            <div className="spine-seg" data-tool={tool}>
+              <button className={`spine-btn ${tool === "select" ? "is-on" : ""}`} data-tip="选择 V" aria-label="选择" onClick={() => setTool("select")}><MousePointer2 size={17} /></button>
+              <button className={`spine-btn ${tool === "pan" ? "is-on" : ""}`} data-tip="平移 · 也可按住空格" aria-label="平移" onClick={() => setTool("pan")}><Expand size={17} /></button>
+            </div>
             {single?.type === "group" ? (
-              <button
-                title="解散分组 Ctrl+Shift+G"
-                aria-label="解散分组"
-                onClick={ungroupSelection}
-                disabled={!canUngroupSelection}
-              >
-                <Ungroup size={19} />
-              </button>
+              <button className="spine-btn" data-tip="解散分组 Ctrl+Shift+G" aria-label="解散分组" onClick={ungroupSelection} disabled={!canUngroupSelection}><Ungroup size={17} /></button>
             ) : (
-              <button
-                title="创建分组 Ctrl+G"
-                onClick={groupSelection}
-                disabled={!selected.length}
-              >
-                <Group size={19} />
-              </button>
+              <button className="spine-btn" data-tip="创建分组 Ctrl+G" aria-label="创建分组" onClick={groupSelection} disabled={!selected.length}><Group size={17} /></button>
             )}
-            <span className="toolbar-divider" />
-            <button
-              title="撤销 Ctrl+Z"
-              onClick={undo}
-              disabled={!history.current.past.length}
-            >
-              <Undo2 size={18} />
-            </button>
-            <button
-              title="重做 Ctrl+Shift+Z"
-              onClick={redo}
-              disabled={!history.current.future.length}
-            >
-              <Redo2 size={18} />
-            </button>
+            <button className="spine-btn" data-tip="撤销 Ctrl+Z" aria-label="撤销" onClick={undo} disabled={!history.current.past.length}><Undo2 size={17} /></button>
+            <button className="spine-btn" data-tip="重做 Ctrl+Shift+Z" aria-label="重做" onClick={redo} disabled={!history.current.future.length}><Redo2 size={17} /></button>
           </div>
-          <div className="canvas-zoom-controls">
-            <button title="缩小" onClick={() => void flow.zoomOut()}>
-              <Minus size={15} />
-            </button>
-            <span>{Math.round(zoom * 100)}%</span>
-            <button title="放大" onClick={() => void flow.zoomIn()}>
-              <Plus size={15} />
-            </button>
-            <span className="toolbar-divider" />
-            <button
-              title="适应全部内容"
-              onClick={() =>
-                void flow.fitView({
-                  padding: 0.18,
-                  duration: 250,
-                  maxZoom: 1.2,
-                })
-              }
-            >
-              <Maximize size={16} />
-            </button>
+
+          {/* 视窗仪 · view kit: zoom, fit, search, minimap */}
+          <div className="canvas-viewkit nodrag nopan" onPointerDown={event => event.stopPropagation()}>
+            {minimapVisible && (
+              <MiniMap<CanvasNode> className="canvas-minimap" pannable zoomable ariaLabel="画布缩略图" nodeBorderRadius={6}
+                nodeClassName={minimapNodeClass} />
+            )}
+            <div className="viewkit-bar" role="toolbar" aria-label="视图">
+              <button className="spine-btn" data-tip="搜索画布节点" aria-label="搜索画布节点" aria-expanded={showNavigator} onClick={() => setShowNavigator(value => !value)}><Search size={16} /></button>
+              <button className={`spine-btn ${showMinimap ? "is-on" : ""}`} data-tip="缩略图" aria-label="缩略图" aria-pressed={showMinimap} onClick={() => setShowMinimap(value => !value)}><MapIcon size={16} /></button>
+              <span className="viewkit-sep" />
+              <button className="spine-btn" data-tip="缩小" aria-label="缩小" onClick={() => void flow.zoomOut({ duration: 160 })}><Minus size={16} /></button>
+              <button className="viewkit-zoom" data-tip="适应全部内容" aria-label={`缩放 ${Math.round(zoom * 100)}%，适应全部内容`} onClick={() => void flow.fitView({ padding: 0.18, duration: 280, maxZoom: 1.2 })}>
+                <b>{Math.round(zoom * 100)}</b>%<Maximize size={12} />
+              </button>
+              <button className="spine-btn" data-tip="放大" aria-label="放大" onClick={() => void flow.zoomIn({ duration: 160 })}><Plus size={16} /></button>
+            </div>
           </div>
-          {showNavigator && <section className="canvas-node-navigator nodrag nopan nowheel" aria-label="画布节点导航"><header><Search size={15}/><input autoFocus aria-label="搜索节点名称和内容" placeholder="搜索节点、角色或台词" value={nodeSearch} onChange={event=>setNodeSearch(event.target.value)}/><button title="关闭节点导航" onClick={()=>setShowNavigator(false)}><X size={16}/></button></header><div>{workbenchNodes.filter(node=>!node.data.production_settings && [node.data.title,node.data.text,node.data.subject?.name,node.data.generation?.prompt].some(value=>String(value||"").toLowerCase().includes(nodeSearch.toLowerCase()))).slice(0,100).map(node=><button key={node.id} onClick={()=>locateNode(node.id)}><span>{node.data.title||node.data.subject?.name||node.type||"节点"}</span><small>{node.data.shot?"分镜":node.data.kind||node.type}</small></button>)}</div><footer>选择条目定位节点 · 最多显示 100 个匹配项</footer></section>}
+
+          {/* 环形创作 · double-click empty table to bloom a ring of makers at the cursor */}
+          {radial && (
+            <div className="radial-shade nodrag nopan" onPointerDown={event => { event.stopPropagation(); if (event.target === event.currentTarget) setRadial(null); }}
+              onKeyDown={event => { if (event.key === "Escape") setRadial(null); }}>
+              <div className="radial" ref={radialRef} style={{ left: radial.x, top: radial.y } as React.CSSProperties} role="menu" aria-label="在此处创建">
+                <span className="radial-core" aria-hidden="true"><Plus size={18} /></span>
+                {radialItems.map((item, index) => (
+                  <button key={item.id} role="menuitem" className="radial-item" autoFocus={index === 0}
+                    style={{ "--a": `${(360 / radialItems.length) * index - 90}deg`, "--i": index } as React.CSSProperties}
+                    onClick={() => { const at = radial.flow; setRadial(null); item.run(at); }}>
+                    <span className="radial-icon">{item.icon}</span><span className="radial-label">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!showInspector && (
+            <button className="panel-reopen nodrag nopan" onClick={() => setShowInspector(true)} title="打开结果与属性面板"><PanelRight size={15} /><span>结果 · 属性</span></button>
+          )}
+          {showNavigator && <section ref={navigatorRef} className="canvas-node-navigator nodrag nopan nowheel" aria-label="画布节点导航"><header><Search size={15}/><input autoFocus aria-label="搜索节点名称和内容" placeholder="搜索节点、角色或台词" value={nodeSearch} onChange={event=>setNodeSearch(event.target.value)}/><button title="关闭节点导航" onClick={()=>setShowNavigator(false)}><X size={16}/></button></header><div>{workbenchNodes.filter(node=>!node.data.production_settings && [node.data.title,node.data.text,node.data.subject?.name,node.data.generation?.prompt].some(value=>String(value||"").toLowerCase().includes(nodeSearch.toLowerCase()))).slice(0,100).map(node=><button key={node.id} onClick={()=>locateNode(node.id)}><span>{node.data.title||node.data.subject?.name||node.type||"节点"}</span><small>{node.data.shot?"分镜":node.data.kind||node.type}</small></button>)}</div><footer>选择条目定位节点 · 最多显示 100 个匹配项</footer></section>}
           <div className="canvas-stage-status">
             <span className="canvas-status-dot" />
             {workbenchNodes.length} 个元素
-            <span className="canvas-keyboard-hint">空格拖动 · 滚轮缩放</span>
+            <span className="canvas-keyboard-hint">双击空白处 · 环形创作 · 空格拖动 · 滚轮缩放</span>
           </div>
         </main>
 
-        <aside className="canvas-inspector" hidden={!showInspector}>
-          <div className="canvas-panel-heading">
-            <h2>{selected.length ? "属性" : selectedEdge ? "连线" : "画布"}</h2>
-            <button
-              className="canvas-icon-button"
-              title="收起属性面板"
-              onClick={() => setShowInspector(false)}
-            >
-              <X size={15} />
-            </button>
-          </div>
+        <aside className="canvas-panel" ref={panelRef} hidden={!showInspector} inert={!showInspector} data-tab={panelTab} aria-label="结果与属性">
+          <header className="panel-head">
+            <div className="panel-title">
+              <h2 title={resultsNode?.data.title || undefined}>{panelTab === "results" ? (resultsNode?.data.title || "画布") : selected.length ? (single?.data.title || `已选择 ${selected.length} 个元素`) : selectedEdge ? "连线" : "画布"}</h2>
+            </div>
+            <button className="icon-button" title="收起面板" aria-label="收起结果与属性面板" onClick={() => setShowInspector(false)}><X size={15} /></button>
+            <div className="panel-tabs" role="tablist" aria-label="面板内容">
+              <button role="tab" aria-selected={panelTab === "results"} onClick={() => setPanelTab("results")}>结果</button>
+              <button role="tab" aria-selected={panelTab === "props"} onClick={() => setPanelTab("props")}>属性{selected.length > 1 ? ` · ${selected.length}` : ""}</button>
+            </div>
+          </header>
+          {panelTab === "results" && (resultsNode ? (
+            <GenerationRounds
+              key={resultsNode.id}
+              embedded
+              projectId={project.id}
+              node={{
+                id: resultsNode.id, title: resultsNode.data.title || "生成卡片", kind: resultsNode.data.kind as "image" | "video" | "audio",
+                locked: !!resultsNode.data.locked, adoptedVersion: resultsNode.data.asset_version_id, history: resultsNode.data.image_history || [],
+                refillOf: resultsNode.data.generation?.refill_of?.job_id, roundLinks: resultsNode.data.generation?.round_links,
+              }}
+              highlightVersion={rounds?.nodeId === resultsNode.id ? rounds.version : undefined}
+              nodeTitles={roundNodeTitles}
+              onRefill={(job, seed) => void refillRound(job, seed)}
+              onAdopt={(versionId) => adoptVersion(resultsNode.id, versionId, resultsNode.data.image_history?.find(item => item.version_id === versionId)?.job_id)}
+              onUseAsReference={(versionId) => useVersionAsReference(resultsNode.id, versionId)}
+              onToVideo={(versionId) => void versionToVideo(resultsNode.id, versionId)}
+              onLocate={locateFromRound}
+              onPreview={versionId => openMedia(resultsNode.id, versionId)}
+              onClose={() => setRounds(null)}
+            />
+          ) : (
+            <div className="panel-empty">
+              <span className="panel-empty-word">Select</span>
+              <p>选中一张生成卡片，<br />这里按轮次列出它每一次提交和候选结果。</p>
+              <div className="panel-empty-list">
+                {suggestedRoundNodes.map(node => (
+                  <button key={node.id} className="chip" onClick={() => { locateNode(node.id); openRounds(node.id); }}>{node.data.title || "未命名卡片"}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="panel-props" hidden={panelTab !== "props"}>
           {selected.length > 0 ? (
             <>
               <div className="canvas-inspector-section">
@@ -5044,6 +5267,7 @@ function CanvasEditor({
               </div>
             </>
           )}
+          </div>
         </aside>
       </div>
       {saveState === "conflict" && (
@@ -5140,12 +5364,45 @@ function CanvasEditor({
           onClose={closeContextMenu}
         />
       )}
+      {mediaPreview && activePreviewNode && (activePreviewNode.data.kind === "video" || activePreviewNode.data.kind === "audio" ? (
+        <VideoViewer key={mediaPreview.versionId} kind={activePreviewNode.data.kind} versionId={mediaPreview.versionId}
+          versions={previewVersions} onClose={() => setMediaPreview(null)} returnTo={() => previewTrigger.current} />
+      ) : (
+        <ImageViewer key={mediaPreview.versionId} versionId={mediaPreview.versionId} versions={previewVersions}
+          onClose={() => setMediaPreview(null)} returnTo={() => previewTrigger.current} review={{
+            adopted: activePreviewNode.data.asset_version_id,
+            history: previewHistory,
+            locked: activePreviewNode.data.locked,
+            onAdopt: id => adoptVersion(activePreviewNode.id, id),
+            onContinue: id => {
+              if (activePreviewNode.data.locked) return;
+              remember();
+              updateData(activePreviewNode.id, {
+                generation: { ...defaultGenerationDraft(true), ...activePreviewNode.data.generation, mode: "edit", workflow_id: undefined, edit_base_version_id: id },
+              });
+              replace(nodesRef.current.map(node => ({ ...node, selected: node.id === activePreviewNode.id })),
+                edgesRef.current.map(edge => ({ ...edge, selected: false })));
+              setEditorOpen({ id: activePreviewNode.id, value: true });
+              setMediaPreview(null);
+            },
+            onDiscard: id => {
+              if (activePreviewNode.data.locked) return;
+              const remaining = previewHistory.filter(item => item.version_id !== id);
+              remember();
+              updateData(activePreviewNode.id, { image_history: remaining });
+              if (id === mediaPreview.versionId) {
+                const next = activePreviewNode.data.asset_version_id || remaining[0]?.version_id;
+                setMediaPreview(next ? { ...mediaPreview, versionId: next } : null);
+              }
+            },
+          }} />
+      ))}
       {showDrafts && <DraftRecovery projectId={project.id} draftPrefix={draftPrefix} onClose={()=>setShowDrafts(false)} onRestore={restoreDraft}/>}
-      {showScreenplay && <ScreenplayWorkspace projectId={project.id} onClose={() => setShowScreenplay(false)}/>}
+      {view === "script" && <ScreenplayWorkspace projectId={project.id} page onClose={onCloseView}/>}
       {showShare && <SharePanel project={project} onFlush={flushCanvas} getViewport={()=>flow.getViewport()} onClose={()=>setShowShare(false)} onNotice={setNotice}/>}
       {showProduction && <ProductionPanel projectId={project.id} onClose={()=>setShowProduction(false)} onChanged={()=>{void loadCanvas(false);void reloadAssets();onAssetsChange();}} onLocate={(id:string)=>{setShowProduction(false);locateNode(id);}}/>}
       {showCanvasRun && <CanvasRunPanel projectId={project.id} selectedNodeIds={selected.map(node=>node.id)} onClose={()=>setShowCanvasRun(false)} onChanged={()=>{void loadCanvas(false);void reloadAssets();onAssetsChange();}} onLocate={(id:string)=>{setShowCanvasRun(false);locateNode(id);}}/>}
-      {showTimeline && <TimelineEditor projectId={project.id} onClose={()=>setShowTimeline(false)} onChanged={()=>{void loadCanvas(false);void reloadAssets();onAssetsChange();}}/>}
+      {view === "timeline" && <TimelineEditor projectId={project.id} page onClose={onCloseView} onChanged={()=>{void loadCanvas(false);void reloadAssets();onAssetsChange();}}/>}
       {showLipSync && <LipSyncPanel projectId={project.id} initialVideoNodeId={lipSyncNodeId} onClose={()=>setShowLipSync(false)} onChanged={()=>{void loadCanvas(false);void reloadAssets();onAssetsChange();}}/>}
       {subjectDraft && (
         <SaveSubjectDialog

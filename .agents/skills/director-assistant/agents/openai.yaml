@@ -1,0 +1,4 @@
+interface:
+  display_name: "ai-go-play · 导演助手（3DCG / 三渲二 / 真人电影）"
+  short_description: "为选用 H3 或指定「导演助手」的 3DCG、游戏实机三渲二与真人电影设计分镜、表演、运镜、特效和跨镜连续性"
+  default_prompt: "用 $director-assistant 为当前 3DCG、游戏实机三渲二或真人电影任务设计分镜、表演与特效，并按 ai-go-play-h3-official 规范交付导演方案或 H3 视频提示词。"

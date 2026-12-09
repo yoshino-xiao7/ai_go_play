@@ -15,13 +15,28 @@
 npm --prefix frontend ci
 npm --prefix frontend run build
 node --test tests/governance.test.cjs
+node --experimental-strip-types --test tests/round-snapshots.test.ts
+node --experimental-strip-types --test tests/canvas-node-geometry.test.ts tests/visible-bezier.test.ts tests/nearby-canvas-posters.test.ts
 .\.venv\Scripts\python scripts/check_docs.py
+.\.venv\Scripts\python scripts/check_agent_skills.py
 .\.venv\Scripts\python scripts/check_release.py
 ```
 
+`tests/round-snapshots.test.ts` 直接导入前端 `roundSnapshots.ts`，用于检查“结果轮次”回填是否只从服务端快照恢复：包括 H3 精确帧数、参考的 fit/purpose/use_audio/crop/clip、深拷贝，以及清除未确认的提交。它需要 Node 22 的类型擦除，目前尚未接入 CI，需要在本地执行。
+
 CI quality 在 Windows、Python 3.12、Node 22 上执行，准备 FFmpeg，不持有用户资料库、模型或云端账户，不把模拟调用算作 GPU 验收。
 
+画布几何测试覆盖多选拖动、调整尺寸、折叠分组和视口边界处的长连线。浏览器性能复测使用同一快照和初始视口，分别记录单卡拖动、多选拖动、平移和滚轮缩放的耗时与 P95 帧间隔。测量条件及结果见[大画布交互与草稿验证](../release/CANVAS-PERFORMANCE-VALIDATION.md)。
+
+前端构建完成后，在装有 Python Playwright 和 Edge 的机器上运行 `python tests/canvas-pan.browser.py`。脚本在浏览器内模拟一个 201 节点工程，用右键、中键、空格加左键和平移工具往返拖动。每次换向前按住不动 260 毫秒，检查手势期间装饰保持暂停、松开后恢复、视口准确归位，且没有工程写入。
+
+使用同一生产构建运行 `python tests/canvas-edge-layer.browser.py`（还需要 Pillow 和支持 WebM/VP8 的 FFmpeg），检查普通线和选中线横穿图片、文字与视频卡时的像素和点击目标。卡片之间、展开分组与空画框内部可以选线，内容卡、折叠组和分镜卡在连线上方。置顶和置底调整同层节点之间的顺序。
+
+`python tests/subject-media-picker.browser.py` 使用 Edge 和 Pillow，检查主体图片与音频选择、不同尺寸缩略图、窄屏分页和选用状态。`python tests/comfy-panel.browser.py` 使用 Edge 和模拟服务，检查首次启动、选择多个安装、保存并启动、与旧版服务的兼容性，以及停止外部实例时的队列确认、实例更换和错误提示。`tests/test_comfy.py` 另用独立端口和子进程验证发现安装、启动、停止和再次启动。
+
 发布验收使用 GitHub Windows CI。PR 和 main 的质量检查会从候选 ZIP 解压并启动工作台，核对哈希、首次安装状态、Web 页面与退出。未覆盖范围逐版写入发布说明。详见[发布手册](RELEASING.md)。
+
+创作技能检查离线核对八个入口、项目技能参考文档、来源包、逐文件哈希与原文解封；`tests/test_agent_skills.py` 使用独立目录检查新用户读取和缺包错误。打包器要求全部技能文件已被 Git 收录，Windows 候选 ZIP 解压后再次使用包内 Python 检查。它们不代表 Agent 创作质量或 GPU 生成验收，调用方式见 [使用手册](AGENT_SKILLS.md)。
 
 ## 按修改选取证据
 

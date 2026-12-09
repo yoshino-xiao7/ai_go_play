@@ -59,6 +59,10 @@ export type GenerationDraft = {
   pending_request_id?: string;
   use_current_image?: boolean;
   pending_submission?: GenerationRequest;
+  /** Draft was refilled from this round's server snapshot (editing it never touches the job). */
+  refill_of?: { job_id: string; created_at: string; seed?: number };
+  /** job id -> the job whose snapshot was refilled before that submission (local lineage note). */
+  round_links?: Record<string, string>;
 };
 
 export type GenerationRequest = {
@@ -93,7 +97,7 @@ export type GenerationRequest = {
 };
 
 export type VideoEngine = "native"|"director"|"turbo";
-export type VideoOptions = {engine?:VideoEngine;sampler?:"res_multistep"|"euler";scheduler?:"simple"|"beta"|"normal";ref_image_size?:"match"|"1024"|"1280"|"1536"|"max"};
+export type VideoOptions = {engine?:VideoEngine;preset?:string;sampler?:"res_multistep"|"euler";scheduler?:"simple"|"beta"|"normal";ref_image_size?:"match"|"1024"|"1280"|"1536"|"max"};
 export const VIDEO_INTERPOLATE_WORKFLOW = "builtin-video-interpolate-local";
 export const VIDEO_UPSCALE_WORKFLOW = "builtin-video-upscale-local";
 export const VIDEO_WATERMARK_WORKFLOW = "builtin-video-watermark-local";
@@ -151,19 +155,24 @@ export type GenerationJob = {
   can_cancel?: boolean;
   can_retry?: boolean;
   request?: Record<string, unknown>;
+  /** Set when this job is a retry of another job. */
+  parent_job_id?: string | null;
+  /** Where the job runs: the local ComfyUI URL, or the cloud API base for OpenAI requests. */
+  backend_url?: string;
   outputs: { asset_id: string; version_id: string; node_id: string | null }[];
   created_at: string;
   updated_at: string;
 };
 
-export const activeGenerationStates = new Set([
+export const inProgressGenerationStates = new Set([
   "pending",
   "submitting",
   "queued",
   "running",
   "collecting",
-  "unknown",
 ]);
+// A missing acknowledgement still blocks duplicate submissions on the same card.
+export const activeGenerationStates = new Set([...inProgressGenerationStates, "unknown"]);
 
 export const generationStateLabels: Record<GenerationJob["status"], string> = {
   pending: "等待调度",

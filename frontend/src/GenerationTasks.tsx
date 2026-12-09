@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowDownToLine, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, CircleStop, FileJson, Image, LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { api, ApiError, mediaUrl } from "./api";
 import { EmptyState } from "./ui";
-import { generationStateLabels } from "./generationTypes";
+import { activeGenerationStates, generationStateLabels, inProgressGenerationStates } from "./generationTypes";
 import type { GenerationJob } from "./generationTypes";
 import type { Workflow } from "./workflowTypes";
-import "./generationTasks.css";
 import VideoViewer from "./VideoViewer";
 import {GenerationProgress} from "./GenerationProgress";
 
@@ -39,7 +38,6 @@ type Job = Omit<GenerationJob, "error" | "request"> & {
 
 const messageOf = (value: unknown) => value instanceof Error ? value.message : String(value);
 const errorOf = (value: Job["error"]) => typeof value === "string" ? value : value?.message;
-const activeStates = new Set(["pending", "submitting", "queued", "running", "collecting", "unknown"]);
 
 export default function GenerationTasks({ onOpenProject }: { onOpenProject: (id: string) => void }) {
   const [videoPreview,setVideoPreview]=useState<string>();
@@ -103,7 +101,7 @@ export default function GenerationTasks({ onOpenProject }: { onOpenProject: (id:
       const link = document.createElement("a"); link.href = url; link.download = `generation-${id}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (caught) { setError(messageOf(caught)); }
   };
-  const filtered = jobs.filter(job => filter === "all" || (filter === "active" ? activeStates.has(job.status) : job.status === "failed"));
+  const filtered = jobs.filter(job => filter === "all" || (filter === "active" ? inProgressGenerationStates.has(job.status) : job.status === "failed"));
   return <div className="generation-task-list">
     {videoPreview&&<VideoViewer kind={previewKind} versionId={videoPreview} onClose={()=>setVideoPreview(undefined)}/>}
     <div className="generation-task-filters">{([['all', '全部生成'], ['active', '进行中'], ['failed', '失败']] as const).map(([value, label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}<span>最近 100 条 · 自动更新</span></div>
@@ -112,9 +110,9 @@ export default function GenerationTasks({ onOpenProject }: { onOpenProject: (id:
       const detail = details[job.id];
       const request = detail?.request || job.request;
       const failedMessage = errorOf(job.error);
-      const retryActive = jobs.some(item => item.parent_job_id === job.id && activeStates.has(item.status));
+      const retryActive = jobs.some(item => item.parent_job_id === job.id && activeGenerationStates.has(item.status));
       return <article className={`generation-task-row ${job.status}`} key={job.id}>
-        <div className="generation-task-summary"><div className="generation-task-icon">{job.status === "succeeded" ? <CheckCircle2 size={19} /> : activeStates.has(job.status) ? <LoaderCircle size={19} className="spin" /> : <Image size={19} />}</div><button className="generation-task-title" onClick={() => void showDetails(job.id)}><strong>{job.prompt || request.prompt}</strong><span>{request.kind === "video" ? "视频" : request.kind === "audio" ? "配音" : "图片"} · {generationStateLabels[job.status]} · {new Date(job.created_at).toLocaleString("zh-CN")} · {job.id.slice(0, 8)}</span></button><button className="icon-button" aria-label="查看生成详情" onClick={() => void showDetails(job.id)}>{expanded === job.id ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button></div>
+        <div className="generation-task-summary"><div className="generation-task-icon">{job.status === "succeeded" ? <CheckCircle2 size={19} /> : inProgressGenerationStates.has(job.status) ? <LoaderCircle size={19} className="spin" /> : <Image size={19} />}</div><button className="generation-task-title" onClick={() => void showDetails(job.id)}><strong>{job.prompt || request.prompt}</strong><span>{request.kind === "video" ? "视频" : request.kind === "audio" ? "配音" : "图片"} · {generationStateLabels[job.status]} · {new Date(job.created_at).toLocaleString("zh-CN")} · {job.id.slice(0, 8)}</span></button><button className="icon-button" aria-label="查看生成详情" onClick={() => void showDetails(job.id)}>{expanded === job.id ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button></div>
         <GenerationProgress job={job} compact/>
         {job.outputs.length > 0 && <div className="generation-task-outputs">{job.outputs.map(output => <button key={output.version_id} title={request.kind==="video"?"播放生成视频":request.kind==="audio"?"播放生成配音":"在画布查看生成结果"} onClick={() => (request.kind==="video"||request.kind==="audio")?(()=>{setPreviewKind(request.kind);setVideoPreview(output.version_id);})():onOpenProject(job.project_id)}><img src={mediaUrl(output.version_id,request.kind==="audio"?"waveform":"thumbnail")} alt={request.kind==="video"?"生成视频":request.kind==="audio"?"生成配音":"生成图片"} loading="lazy" /></button>)}</div>}
         {failedMessage && <p className="generation-task-error"><AlertCircle size={14} />{failedMessage}</p>}

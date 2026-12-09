@@ -102,6 +102,8 @@ flowchart LR
 
 首次启动会打开准备页，自动准备项目需要的 Python、Node.js、FFmpeg 和依赖，随后进入 Web 安装向导。普通用户不需要先手动搭建开发环境。
 
+以后双击同一个脚本会直接打开工作台。工作台已关闭时，脚本先在本机检查已有环境。依赖清单或前端源码有更新、环境缺失时，才会再次打开准备页。
+
 ![Web 安装向导：从本机环境与模型准备进入创作画布](docs/assets/feature-setup.png)
 
 1. **准备 ComfyUI。** 扫描并连接本机安装，或按向导下载、校验和安装。
@@ -112,7 +114,7 @@ flowchart LR
 
 暂时不准备模型，可以选择 **“仅使用基础画布”**，之后从安装向导继续。已有资料库和配置优先保留。
 
-**退出时点击“退出程序 → 保存并退出程序”。** 关闭浏览器标签页不会关闭后台服务；保存失败或存在活动任务时，页面会提示先处理。由外部入口启动的 ComfyUI 需从其原入口停止。
+**退出时点击“退出程序 → 保存并退出程序”。** 关闭浏览器标签页后，后台服务会继续运行。保存失败或存在活动任务时，页面会提示先处理。要单独关闭本机 ComfyUI，请打开“ComfyUI 本地服务”并点击“停止服务”。从其他启动器打开的本机实例也可以在这里停止。
 
 ### 环境与数据
 
@@ -216,7 +218,24 @@ npm --prefix frontend run build
 .\.venv\Scripts\python -m manju serve --port 8780 --data-dir "$PWD\.qa\dev-data" --config-file "$PWD\.qa\dev-config.json"
 ```
 
-热更新、检查命令及故障定位见 [开发环境](docs/DEVELOPMENT.md)、[架构](docs/ARCHITECTURE.md)、[API / CLI](docs/API.md) 和 [测试手册](docs/TESTING.md)。Agent 创作入口见 [画布制作技能](.agents/skills/manju-video-production/SKILL.md)；代码修改先阅读 [AGENTS.md](AGENTS.md)。
+热更新、检查命令及故障定位见 [开发环境](docs/DEVELOPMENT.md)、[架构](docs/ARCHITECTURE.md)、[API / CLI](docs/API.md) 和 [测试手册](docs/TESTING.md)。**ai-go-play 创作技能集**提供以下八个独立入口。各上游技能保留自己的原文、相对目录、素材与许可说明。
+
+| 技能 | 用途 |
+| --- | --- |
+| [ai-go-play-canvas](.agents/skills/ai-go-play-canvas/SKILL.md) | 本项目画布控制、固定素材、真实任务、分镜与时间线 |
+| [ai-go-play-h3-official](.agents/skills/ai-go-play-h3-official/SKILL.md) | MiniMax-AI 官方 H3 视频提示词原版 |
+| [ai-go-play-h3-enhancer](.agents/skills/ai-go-play-h3-enhancer/SKILL.md) | MushroomFleet 的 H3 提示词增强原版 |
+| [ai-go-play-maimai](.agents/skills/ai-go-play-maimai/SKILL.md) | BenBenHS/maimai-tangtang 的动画制作与首帧两份原版技能 |
+| [ai-go-play-director](.agents/skills/ai-go-play-director/SKILL.md) | 项目自写的导演调度：调度图、轴线、机位设计与空间验收 |
+| [ai-go-play-seedance-anime](.agents/skills/ai-go-play-seedance-anime/SKILL.md) | 日式二维动画 Seedance 提示词、离线校验与人工交付卡 |
+| [seedream-5-5-anime-director](.agents/skills/seedream-5-5-anime-director/SKILL.md) | Seedream 5.5 动画角色、场景及关键帧的提示词和生图导演卡 |
+| [director-assistant](.agents/skills/director-assistant/SKILL.md) | 3DCG、游戏实机三渲二与真人电影的分镜、表演、特效及 H3 提示词 |
+
+三个上游来源包均固定提交并记录逐文件校验值；在对应技能目录运行 `python scripts/source.py materialize`，校验后返回原版入口路径。技能包内的 `NOTICE.md` 与 `sources/manifest.json` 说明来源、许可和收录范围。
+
+用户调用、独立安装、Windows 私有 Python 路径和完整性检查见 [创作技能使用手册](docs/AGENT_SKILLS.md)。
+
+代码修改先阅读 [AGENTS.md](AGENTS.md)。
 
 | 目录 | 内容 |
 | --- | --- |

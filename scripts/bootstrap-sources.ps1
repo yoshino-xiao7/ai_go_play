@@ -35,22 +35,33 @@ function Get-PinnedUv($spec, [string]$directory, [scriptblock]$report) {
     $wheel = $downloadConfig.uv_wheel
     $official = @{url=$spec.url; hash=$spec.sha256; archive='uv.zip'; entry='uv.exe'}
     $public = @{url=$wheel.mirror; hash=$wheel.sha256; archive='uv-wheel.zip'; entry=$wheel.executable}
+    $executable = Join-Path $directory 'uv.exe'
+    $stampPath = Join-Path $directory '.uv-stamp'
+    $validHashes = @($official.hash, $public.hash)
+    if ((Test-Path -LiteralPath $executable) -and (Test-Path -LiteralPath $stampPath)) {
+        $savedHash = (Get-Content -LiteralPath $stampPath -Raw).Trim()
+        if ($savedHash -in $validHashes) {
+            return $executable
+        }
+    }
     $base = Get-ProjectMirror
     $own = @()
     if ($base) {
         $name = ([uri]$spec.url).Segments[-1]
         $own = @(@{url="$base/artifacts/$($spec.sha256)/$name"; hash=$spec.sha256; archive='uv.zip'; entry='uv.exe'})
     }
-    $sources = if ($env:MANJU_DOWNLOAD_SOURCE -eq 'china') { @($public) + $own + @($official) } else { @($official, $public) + $own }
-    $failures = @()
-    foreach ($source in $sources) {
+    $choice = $null
+    foreach ($source in (@($official, $public) + $own)) {
         $cache = Join-Path $directory $source.archive
         if ((Test-Path -LiteralPath $cache) -and (Get-FileHash -LiteralPath $cache -Algorithm SHA256).Hash -eq $source.hash) {
             $choice = $source
             break
         }
     }
+    $failures = @()
     if (!$choice) {
+        Initialize-DownloadSource
+        $sources = if ($env:MANJU_DOWNLOAD_SOURCE -eq 'china') { @($public) + $own + @($official) } else { @($official, $public) + $own }
         foreach ($source in $sources) {
             $hostName = ([uri]$source.url).Host
             & $report "uv: $hostName"
@@ -77,8 +88,8 @@ function Get-PinnedUv($spec, [string]$directory, [scriptblock]$report) {
         $entry = $archive.GetEntry($choice.entry)
         if (!$entry) { throw 'Verified uv archive did not contain its expected executable.' }
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $temporary)
-        $executable = Join-Path $directory 'uv.exe'
         Move-Item -LiteralPath $temporary -Destination $executable -Force
+        [IO.File]::WriteAllText($stampPath, $choice.hash, (New-Object Text.UTF8Encoding($false)))
         return $executable
     } finally {
         $archive.Dispose()
@@ -87,6 +98,14 @@ function Get-PinnedUv($spec, [string]$directory, [scriptblock]$report) {
 }
 
 function Install-ManagedPython([string]$Uv, [string]$Version, [scriptblock]$report) {
+    $existing = Invoke-DownloadCommand $Uv @('python', 'find', $Version)
+    if ($existing.code -eq 0) {
+        $existingPath = $existing.output.Trim()
+        if ($existingPath -and (Test-Path -LiteralPath $existingPath)) {
+            return $existingPath
+        }
+    }
+    Initialize-DownloadSource
     $base = Get-ProjectMirror
     $official = 'https://releases.astral.sh/github/python-build-standalone/releases/download'
     $github = 'https://github.com/astral-sh/python-build-standalone/releases/download'

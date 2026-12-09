@@ -1,4 +1,5 @@
 """H3 contracts run against a protocol peer, never the user's GPU or library."""
+import json
 import pytest
 from manju.generation import GenerationService
 from manju.video import GUIDE_NODE, REQUIRED, PROFILE_ID
@@ -86,8 +87,7 @@ def test_first_last_frame_graph_and_stable_reference_ids(client,video_service,pn
     assert job['request']['resolved_parameters']['actual_duration']==107/24
 
 
-def test_turbo_reference_template_and_canvas_submission(client, video_service, png_bytes, monkeypatch):
-    service, _ = video_service
+def turbo_catalog():
     catalog = h3_catalog()
     for name in ("MiniMaxH3MemoryEfficientSageAttentionPatch", "ModelAttentionBackend",
                  "SolAttnMiniMax", "MiniMaxH3TurboLoRA", "RandomNoise", "BasicGuider",
@@ -98,6 +98,12 @@ def test_turbo_reference_template_and_canvas_submission(client, video_service, p
               "lora": ("MiniMaxH3TurboLoRA", "lora_name")}
     for key, (name, field) in fields.items():
         catalog[name]["input"]["required"].setdefault(field, [[]])[0].append(video_turbo.MODELS[key])
+    return catalog
+
+
+def test_turbo_reference_template_and_canvas_submission(client, video_service, png_bytes, monkeypatch):
+    service, _ = video_service
+    catalog = turbo_catalog()
     monkeypatch.setattr(service.workflows, "object_info", lambda: catalog)
     assert client.get("/api/video/settings").json()["engines"]["turbo"]["ready"]
     assert client.get("/api/video/workflow?mode=frames&engine=turbo").status_code == 422
@@ -139,6 +145,45 @@ def test_turbo_reference_template_and_canvas_submission(client, video_service, p
     assert guided_graph["h3_guide_1"]["inputs"]["frame_idx"] == 4
     del catalog["SolAttnMiniMax"]
     assert not client.get("/api/video/settings").json()["engines"]["turbo"]["ready"]
+
+
+def test_optional_turbo_workflow_discovery_and_frozen_graph(client, video_service, png_bytes, monkeypatch):
+    service, _ = video_service
+    catalog = turbo_catalog()
+    filename = "test-video.safetensors"
+    choices = [filename]
+    catalog["LoraLoaderModelOnly"] = {"input": {"required": {"lora_name": [choices]}}}
+    monkeypatch.setattr(service.workflows, "object_info", lambda: catalog)
+    settings = "/api/video/settings"
+    template = "/api/video/workflow?mode=reference&engine=turbo"
+    assert client.get(settings).json()["turbo_presets"] == {}
+    path = service.store.root / "workflows" / "h3-turbo" / "test-video.json"
+    path.parent.mkdir(parents=True)
+    spec = {"name": "Test video", "lora_name": filename, "strength_model": 0.8}
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    assert client.get(settings).json()["turbo_presets"] == {"test-video": spec}
+    assert "preset_lora" not in client.get(template).json()["api_graph"]
+    graph = client.get(template+"&preset=test-video").json()["api_graph"]
+    assert graph["sage"]["inputs"]["model"] == ["preset_lora", 0]
+    assert graph["preset_lora"]["inputs"] == {"model": ["model", 0], "strength_model": 0.8, "lora_name": filename}
+    assert graph["turbo"]["inputs"]["lora_name"] == video_turbo.MODELS["lora"]
+    image = upload(client, png_bytes())
+    payload = request(project(client)["id"], video_mode="reference",
+                      references=[{"version_id": image["current_version_id"]}],
+                      video_options={"engine": "turbo", "preset": "test-video"})
+    response = client.post("/api/generations", json=payload)
+    assert response.status_code == 202, response.text
+    choices.clear()
+    assert client.get(settings).json()["turbo_presets"] == {}
+    choices.append(filename)
+    path.unlink()
+    assert client.get(settings).json()["turbo_presets"] == {}
+    assert client.get(template+"&preset=test-video").status_code == 422
+    assert client.post("/api/generations", json=payload).status_code == 422
+    service.tick()
+    job = service.get(response.json()["id"])
+    assert job["status"] == "queued", job
+    assert job["mapped_graph"]["preset_lora"] == graph["preset_lora"]
 
 
 @pytest.fixture

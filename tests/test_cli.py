@@ -475,7 +475,7 @@ def isolated_launcher(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows configuration bootstrap")
-def test_default_launcher_keeps_configuration_across_appdata(isolated_launcher, tmp_path):
+def test_default_launcher_keeps_configuration_across_appdata(isolated_launcher, tmp_path, monkeypatch):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -496,6 +496,21 @@ def test_default_launcher_keeps_configuration_across_appdata(isolated_launcher, 
     pid = None
     try:
         for config in (original_config, alternate_config):
+            if config == alternate_config:
+                # Model a completed first preparation; a second cold launch must work offline.
+                workspace = Path(__file__).resolve().parents[1]
+                monkeypatch.syspath_prepend(str(workspace / 'scripts'))
+                import bootstrap_core
+                for name in ('bootstrap_core.py', 'install_local_ai.py'):
+                    shutil.copy2(workspace / 'scripts' / name, isolated_launcher / 'scripts' / name)
+                for name in ('requirements.lock', 'pyproject.toml'):
+                    shutil.copy2(workspace / name, isolated_launcher / name)
+                stamp = isolated_launcher / '.manju/bootstrap/core-stamp.json'
+                stamp.write_text(json.dumps(bootstrap_core.source_fingerprints(isolated_launcher)))
+                media = bootstrap_core.find_system_media(os.environ)
+                assert media, 'The prepared launcher fixture requires working FFmpeg and FFprobe'
+                (stamp.parent.parent / 'local-ai-paths.json').write_text(json.dumps(media), encoding='utf-8')
+                (isolated_launcher / 'scripts/bootstrap.ps1').write_text("throw 'Unexpected second preparation'")
             environment["APPDATA"] = str(config.parent.parent)
             started = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, timeout=15, env=environment)
             assert started.returncode == 0, (started.stdout + started.stderr).decode(errors="replace")

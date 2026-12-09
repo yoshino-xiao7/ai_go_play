@@ -244,14 +244,22 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
         return request.app.state.comfy.configure(body.get("installation_path"), body.get("port", 8188))
 
     @application.post("/api/comfy/start", status_code=202)
-    def comfy_start(request: Request):
-        return request.app.state.comfy.start()
+    def comfy_start(request: Request, body: dict = Body(default={})):
+        if (body.keys() - {"auto_discover", "installation_path", "port"}
+                or any(key in body and body[key] is None for key in ("installation_path", "port"))):
+            raise DomainError(422, "启动参数无效，请提供安装目录或启用自动查找。", "invalid_request")
+        return request.app.state.comfy.start(**body)
 
     @application.post("/api/comfy/stop", status_code=202)
     def comfy_stop(request: Request, body: dict = Body(default={})):
         force = body.get("force", False)
         if not isinstance(force, bool):
             raise DomainError(422, "force 参数须为布尔值。", "invalid_request")
+        if "external_stop_target" in body:
+            target = body["external_stop_target"]
+            if not isinstance(target, str) or len(target) != 64 or any(char not in "0123456789abcdef" for char in target):
+                raise DomainError(422, "请提供当前外部 ComfyUI 实例的停止标识。", "invalid_request")
+            return request.app.state.comfy.stop(force, external_stop_target=target)
         return request.app.state.comfy.stop(force)
 
     @application.get("/api/comfy/logs")
@@ -346,8 +354,8 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
         return application.state.generations.video.update(payload)
 
     @application.get("/api/video/workflow")
-    def video_workflow(mode: str = "text", engine: str = "native"):
-        return application.state.generations.video.template(mode,engine)
+    def video_workflow(mode: str = "text", engine: str = "native", preset: str | None = None):
+        return application.state.generations.video.template(mode,engine,preset)
 
     @application.get("/api/voice-design/settings")
     def voice_design_settings():
@@ -767,6 +775,63 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
         find_binary.cache_clear()
         return get_store(request).retry_task(task_id)
 
+    @application.get("/api/seedance/profiles")
+    def seedance_profiles():
+        from .seedance_prompt import EXECUTION_MODE, MODEL_PROFILES
+        return {"execution_mode": EXECUTION_MODE, "profiles": MODEL_PROFILES}
+
+    @application.post("/api/seedance/lint")
+    async def seedance_lint(request: Request):
+        from .seedance_prompt import EXECUTION_MODE, lint_seedance_prompt
+        try:
+            payload = await request.json()
+        except ValueError as error:
+            raise DomainError(422, "校验请求格式无效。", "seedance_invalid_request") from error
+        if not isinstance(payload, dict):
+            raise DomainError(422, "校验请求格式无效。", "seedance_invalid_request")
+        return lint_seedance_prompt(
+            prompt_zh=str(payload.get("prompt_zh") or ""),
+            target_model=str(payload.get("target_model") or "seedance-2.0-fast"),
+            duration_sec=float(payload.get("duration_sec") or 5),
+            shot_mode=str(payload.get("shot_mode") or "single_shot"),
+            gen_mode=str(payload.get("gen_mode") or "i2v"),
+            references=payload.get("references") if isinstance(payload.get("references"), list) else None,
+            allow_bgm=bool(payload.get("allow_bgm", False)),
+            allow_subtitles=bool(payload.get("allow_subtitles", False)),
+            execution_mode=str(payload.get("execution_mode") or EXECUTION_MODE),
+            spatial_anchors=payload.get("spatial_anchors") if isinstance(payload.get("spatial_anchors"), list) else None,
+            resolution=str(payload["resolution"]) if payload.get("resolution") else None,
+        )
+
+    @application.get("/api/seedream/spec")
+    def seedream_spec():
+        from .seedream_prompt import SEEDREAM_55_SPEC
+        return SEEDREAM_55_SPEC
+
+    @application.post("/api/seedream/lint")
+    async def seedream_lint(request: Request):
+        from .seedream_prompt import MODEL_ID, lint_seedream_prompt
+        try:
+            payload = await request.json()
+        except ValueError as error:
+            raise DomainError(422, "校验请求格式无效。", "seedream_invalid_request") from error
+        if not isinstance(payload, dict):
+            raise DomainError(422, "校验请求格式无效。", "seedream_invalid_request")
+        return lint_seedream_prompt(
+            prompt_zh=str(payload.get("prompt_zh") or ""),
+            model=str(payload.get("model") or MODEL_ID),
+            task_type=str(payload.get("task_type") or "storyboard_keyframe"),
+            gen_mode=str(payload.get("gen_mode") or "i2i"),
+            resolution=str(payload.get("resolution") or "2K"),
+            aspect_ratio=str(payload.get("aspect_ratio") or "16:9"),
+            background=str(payload.get("background") or "auto"),
+            references=payload.get("references") if isinstance(payload.get("references"), list) else None,
+            edit_scope=str(payload.get("edit_scope") or ""),
+            preserve_list=payload.get("preserve_list") if isinstance(payload.get("preserve_list"), list) else None,
+            allow_text=bool(payload.get("allow_text", False)),
+            legacy_params=payload.get("legacy_params") if isinstance(payload.get("legacy_params"), dict) else None,
+        )
+
     @application.get("/api/events")
     async def events(request: Request, after: int | None = Query(None, ge=0)):
         try:
@@ -852,6 +917,20 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
 
     distribution = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if distribution.is_dir():
+        index_file = distribution / "index.html"
+
+        @application.get("/", response_class=FileResponse)
+        @application.get("/index.html", response_class=FileResponse)
+        def serve_index():
+            return FileResponse(
+                index_file,
+                headers={
+                    "Cache-Control": "no-cache, no-store, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0",
+                },
+            )
+
         application.mount("/", StaticFiles(directory=distribution, html=True), name="frontend")
     else:
         @application.get("/", response_class=HTMLResponse)
