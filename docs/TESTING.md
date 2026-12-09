@@ -34,6 +34,8 @@ CI quality 在 Windows、Python 3.12、Node 22 上执行，准备 FFmpeg，不�
 
 `python tests/subject-media-picker.browser.py` 使用 Edge 和 Pillow，检查主体图片与音频选择、不同尺寸缩略图、窄屏分页和选用状态。`python tests/comfy-panel.browser.py` 使用 Edge 和模拟服务，检查首次启动、选择多个安装、保存并启动、与旧版服务的兼容性，以及停止外部实例时的队列确认、实例更换和错误提示。`tests/test_comfy.py` 另用独立端口和子进程验证发现安装、启动、停止和再次启动。
 
+`python tests/seedance-legacy-card.browser.py` 使用 Edge 和模拟画布，验证缺少部分字段的 Seedance 卡片可打开并编辑，已有提示词、参考槽位和验收记录可保留。
+
 发布验收使用 GitHub Windows CI。PR 和 main 的质量检查会从候选 ZIP 解压并启动工作台，核对哈希、首次安装状态、Web 页面与退出。未覆盖范围逐版写入发布说明。详见[发布手册](RELEASING.md)。
 
 创作技能检查离线核对八个入口、项目技能参考文档、来源包、逐文件哈希与原文解封；`tests/test_agent_skills.py` 使用独立目录检查新用户读取和缺包错误。打包器要求全部技能文件已被 Git 收录，Windows 候选 ZIP 解压后再次使用包内 Python 检查。它们不代表 Agent 创作质量或 GPU 生成验收，调用方式见 [使用手册](AGENT_SKILLS.md)。

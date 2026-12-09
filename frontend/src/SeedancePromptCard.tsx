@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -96,6 +96,20 @@ export type SeedancePackage = {
   review_notes: string;
 };
 
+type StoredSeedanceReference = Partial<Omit<SeedanceReference, "version_id">> & {
+  version_id?: string | null;
+};
+
+type StoredSeedanceContinuity = {
+  [Key in keyof SeedancePackage["continuity"]]?: string | null;
+};
+
+export type StoredSeedancePackage = Partial<Omit<SeedancePackage, "references" | "continuity" | "acceptance_criteria">> & {
+  references?: StoredSeedanceReference[] | null;
+  continuity?: StoredSeedanceContinuity | null;
+  acceptance_criteria?: Partial<SeedanceCriterion>[] | null;
+};
+
 export type IncomingSeedanceRef = {
   version_id: string;
   title: string;
@@ -155,13 +169,26 @@ const categoryLabels: Record<SeedanceCriterion["category"], string> = {
 
 const slotPrefix = { image: "@图片", video: "@视频", audio: "@音频" } as const;
 
-export function renumberSeedanceReferences(refs: SeedanceReference[]): SeedanceReference[] {
+function normalizeSeedanceReferences(refs: StoredSeedanceReference[], preserveSlots: boolean): SeedanceReference[] {
   const counts = { image: 0, video: 0, audio: 0 };
   return refs.map(ref => {
-    const mtype = ref.media_type || "image";
-    counts[mtype] += 1;
-    return { ...ref, media_type: mtype, slot: `${slotPrefix[mtype]}${counts[mtype]}` };
+    const mediaType = ref.media_type ?? "image";
+    const number = ++counts[mediaType];
+    return {
+      ...ref,
+      media_type: mediaType,
+      slot: (preserveSlots ? ref.slot : undefined) ?? `${slotPrefix[mediaType]}${number}`,
+      version_id: ref.version_id ?? "",
+      title: ref.title ?? "",
+      role: ref.role ?? (mediaType === "image" && number === 1 ? "first_frame" : "character_identity"),
+      preserve: ref.preserve ?? [],
+      do_not_inherit: ref.do_not_inherit ?? [],
+    };
   });
+}
+
+export function renumberSeedanceReferences(refs: SeedanceReference[]): SeedanceReference[] {
+  return normalizeSeedanceReferences(refs, false);
 }
 
 export function defaultSeedancePackage(targetModel: SeedanceModel = "seedance-2.0-fast"): SeedancePackage {
@@ -193,14 +220,39 @@ export function defaultSeedancePackage(targetModel: SeedanceModel = "seedance-2.
 
 type Props = {
   projectId: string;
-  value: SeedancePackage;
+  value?: StoredSeedancePackage;
   locked?: boolean;
   incomingRefs: IncomingSeedanceRef[];
   onChange: (next: SeedancePackage) => void;
   onAssetsChange?: () => void;
 };
 
-export function SeedancePromptFields({ projectId, value, locked, incomingRefs, onChange, onAssetsChange }: Props) {
+export function SeedancePromptFields({ projectId, value: storedValue, locked, incomingRefs, onChange, onAssetsChange }: Props) {
+  const value = useMemo<SeedancePackage>(() => {
+    const defaults = defaultSeedancePackage(storedValue?.target_model);
+    if (!storedValue) return defaults;
+
+    const continuity = storedValue.continuity;
+    return {
+      ...defaults,
+      ...storedValue,
+      references: normalizeSeedanceReferences(storedValue.references ?? [], true),
+      continuity: {
+        ...continuity,
+        prev_node_id: continuity?.prev_node_id ?? defaults.continuity.prev_node_id,
+        prev_observed_end_state: continuity?.prev_observed_end_state ?? defaults.continuity.prev_observed_end_state,
+        expected_end_state: continuity?.expected_end_state ?? defaults.continuity.expected_end_state,
+      },
+      acceptance_criteria: storedValue.acceptance_criteria?.map((item, index) => ({
+        ...item,
+        id: item.id ?? `Q${index + 1}`,
+        category: item.category ?? "spatial",
+        text: item.text ?? "",
+        checked: item.checked ?? false,
+      })) ?? defaults.acceptance_criteria,
+    };
+  }, [storedValue]);
+
   const [copied, setCopied] = useState(false);
   const [lint, setLint] = useState<SeedanceLintReport | null>(null);
   const [linting, setLinting] = useState(false);
