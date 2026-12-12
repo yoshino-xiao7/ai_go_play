@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {api,ApiError,mediaUrl} from './api';
 import {Modal} from './ui';
 import {GenerationProgress} from './GenerationProgress';
-import {activeGenerationStates,type GenerationJob} from './generationTypes';
+import {activeGenerationStates,generationMessages,type GenerationJob} from './generationTypes';
 import type {Asset,AssetPage,AssetVersion,CanvasData} from './types';
 
 type Props={projectId:string;onClose:()=>void;onChanged:()=>void;initialVideoNodeId?:string};
@@ -150,6 +150,7 @@ export default function LipSyncPanel({projectId,onClose,onChanged,initialVideoNo
     else setNotice('已创建口型节点，可连接上游并使用画布自动编排。');
   }catch(e){if(alive.current)setError(String(e));}finally{submitting.current=false;if(alive.current)setBusy(false);}}
   const output=job?.outputs?.[0]?.version_id;
+  const {message: jobMessage, error: jobError} = generationMessages(job);
   return <Modal title="精确口型同步" onClose={onClose} wide className="lipsync-modal"><div className="lipsync-content">
     <p>将已有视频中的口型与独立配音对齐。原始视频与配音保留，同步结果作为新视频进入资产库。</p>
     <p role="status">{profile?.ready?'LatentSync 1.5 · 本机就绪':profile?.errors.join('；')||'正在检查模型…'}</p>
@@ -168,7 +169,7 @@ export default function LipSyncPanel({projectId,onClose,onChanged,initialVideoNo
       {overflow&&<p role="alert" className="error">配音超过片段长度，请调整起点或时长。</p>}
     </div></div></fieldset>
     {pending&&<p className="lipsync-pending" role="status">提交结果尚待核对，完整参数与输入版本已保留。请使用“核对并重试原提交”；刷新或关闭后也可恢复。</p>}
-    {job&&<div className="lipsync-job"><GenerationProgress job={job}/><p>{job.message}</p>{job.error&&<p className="error">{typeof job.error==='string'?job.error:job.error.message}</p>}</div>}
+    {job&&<div className="lipsync-job"><GenerationProgress job={job}/>{jobMessage&&<p>{jobMessage}</p>}{jobError&&<p className="error">{jobError}</p>}</div>}
     {output&&<div className="lipsync-output"><video src={mediaUrl(output,'original')} controls/><a className="button secondary" href={mediaUrl(output,'original')+'&download=true'} download>下载同步视频</a></div>}
     {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
     <footer className="workflow-editor-footer"><button className="button secondary" disabled={blocked||!videoId||!audioId||overflow} onClick={()=>void submit(false)}>保存为流程节点</button><button className="button primary" disabled={busy||active||loading||(!pending&&(!profile?.ready||!videoId||!audioId||overflow))} onClick={()=>void submit(true)}>{busy?'正在核对提交…':active?'口型同步进行中':pending?'核对并重试原提交':'生成同步视频'}</button></footer>

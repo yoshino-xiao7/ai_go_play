@@ -46,6 +46,10 @@
   .video-notice { display: flex; gap: 6px; align-items: flex-start; padding: 7px 10px; border-radius: var(--radius-sm); background: var(--state-warn-soft); color: var(--state-warn); font-size: 12px; }
   .video-notice.error, .video-notice[role="alert"] { background: var(--state-bad-soft); color: var(--state-bad); }
   .video-job-status { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--radius-sm); background: var(--state-run-soft); color: var(--state-run); font-size: 12px; }
+  .video-job-status[role="alert"] {
+    display: grid; gap: 4px; line-height: 1.6; overflow-wrap: anywhere;
+    border-inline-start: 3px solid var(--state-bad); background: var(--state-bad-soft); color: var(--text-strong);
+  }
   .video-advanced { border-radius: var(--radius-md); background: var(--surface-soft); border: 1px solid var(--line-soft); }
   .video-advanced > summary { padding: 8px 12px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
   .video-advanced > :not(summary) { padding: 0 12px 12px; }

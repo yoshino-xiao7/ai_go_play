@@ -6,7 +6,7 @@ import {Modal} from './ui';
 import StudioSelect from './StudioSelect';
 import type {AssetPage} from './types';
 import type {GenerationDraft,GenerationJob,ImageReference,SpeechOptions} from './generationTypes';
-import {activeGenerationStates} from './generationTypes';
+import {activeGenerationStates,generationMessages} from './generationTypes';
 import {GenerationProgress,useGenerationJob} from './GenerationProgress';
 import {ReferenceTile,useReferencePreview} from './ReferenceMedia';
 import PromptEditor from './PromptEditor';
@@ -45,6 +45,7 @@ export default function AudioComposer(props:Props){
   const [tab,setTab]=useState<'canvas'|'library'>('canvas'),[library,setLibrary]=useState<ImageReference[]>([]),[search,setSearch]=useState(''),[page,setPage]=useState(0),[total,setTotal]=useState(0);
   const file=useRef<HTMLInputElement>(null),composing=useRef(false),caret=useRef(0);
   const job=useGenerationJob(draft.last_job_id),active=!!job&&activeGenerationStates.has(job.status),blocked=!!props.locked||busy||!!draft.pending_submission||active;
+  const {message: jobMessage, error: jobError} = generationMessages(job);
   const {hoverReference,openReference,renderReferencePreview}=useReferencePreview();
   const refs=ordered(draft.references),voice=refs.find(r=>r.role==='voice'),emotion=refs.find(r=>r.role==='emotion'),options={...speechDefaults,...draft.speech_options};
   function change(patch:Partial<GenerationDraft>){latest.current={...latest.current,...patch};props.onChange(latest.current);}
@@ -91,7 +92,7 @@ export default function AudioComposer(props:Props){
     <footer className="video-controls"><button className="video-control" onClick={()=>setManaging(true)}>IndexTTS 2.5 <span className="video-local-mark">本地</span></button><span className="video-output-count">1 段 · {options.speed} ×</span><button className="video-control" title="引用人物音色" disabled={blocked} onClick={()=>{openPicker('voice');setTab('canvas');}}><AtSign size={17}/></button><span className="video-control-spacer"/>{active&&job?.can_cancel?<button className="video-control" title={job.status==='unknown'?'结束配音任务跟踪':'取消配音任务'} disabled={busy} onClick={()=>void cancel()}><Square size={17}/></button>:<button className="video-submit" aria-label={draft.pending_submission?'重新确认配音提交':'生成配音'} disabled={!!props.locked||busy||active||(!draft.pending_submission&&(!valid||!profile?.ready))} onClick={()=>void submit()}>{busy?<LoaderCircle className="spin" size={18}/>:<ArrowUp size={16}/>}<span>{active ? "生成中" : busy ? "正在提交" : draft.pending_submission ? "重试提交" : "生成配音"}</span></button>}</footer>
     <GenerationProgress job={job} pending={!!draft.pending_submission} compact/>
     <div className="video-status"><span>{voice?`音色：${voice.title} · ${mode==='audio'?'音频情绪':mode==='text'?'文字情绪':'预设情绪'}`:'请选择角色音色'}</span><span>{nodeNeedsUpdate?'节点需更新':profile?.ready?'本地就绪':'本地未就绪'}</span></div>
-    {job&&!active&&<p className="video-job-status">{job.message}{job.error&&<span className="error">{typeof job.error==='string'?job.error:job.error.message}</span>}</p>}
+    {job&&!active&&<p className="video-job-status" role={jobError?"alert":"status"}>{jobMessage}{jobError&&<span className="error">{jobError}</span>}</p>}
     {(error||profile?.errors.length||!referencesValid&&refs.length>0)&&<p className="video-notice" role="alert">{error||(!referencesValid&&refs.length>0?'保留一份角色音色和最多一份情绪参考，请移除重复引用。':profile?.errors.join('；'))}</p>}
     {nodeNeedsUpdate&&<p className="video-notice" role="alert">当前本地配音节点尚未支持新版参数，请更新节点后生成；已保留你的音色、台词和演绎设置。</p>}
     {profile?.capabilities?.emotion_text===false&&mode!=='text'&&<p className="speech-mode-summary">文字情绪模型尚未就绪，预设和音频参考可按本机能力使用。</p>}

@@ -37,6 +37,7 @@ import type {
 } from "./generationTypes";
 import {
   activeGenerationStates,
+  generationMessages,
   generationStateLabels,
 } from "./generationTypes";
 import MaskEditor from "./MaskEditor";
@@ -778,8 +779,7 @@ export default function GenerationComposer({
       selectedWorkflow?.bindings[field.key as keyof Workflow["bindings"]];
     return Array.isArray(binding) && binding.length > 0;
   });
-  const jobError =
-    typeof job?.error === "string" ? job.error : job?.error?.message;
+  const { message: jobMessage, error: jobError } = generationMessages(job);
   // Preflight list for “实际提交”. Submission itself is still gated by capabilityError / canSubmit.
   const limits = selectedWorkflow?.capabilities;
   const seedValue = draft.parameters.seed;
@@ -1086,7 +1086,7 @@ export default function GenerationComposer({
           </div>
           {active && <div className="generation-stage-indicator" aria-label={generationStateLabels[job.status]}><i /></div>}
           {showJobDetails && <div className="generation-job-details">
-            {job.message && job.message !== generationStateLabels[job.status] && <p>{job.message}</p>}
+            {jobMessage && jobMessage !== generationStateLabels[job.status] && <p>{jobMessage}</p>}
             {jobError && <p>{jobError}</p>}
             {job.request?.provider==="openai" && <p>模型：{String(job.request.model)} · 画质：{String(job.request.quality)}{(job.request.actual_cost as {total_usd?:number}|undefined)?.total_usd!==undefined?` · 按返回用量计费 $${(job.request.actual_cost as {total_usd:number}).total_usd.toFixed(5)}`:""}</p>}
             {job.error && typeof job.error !== "string" && <details className="generation-error-details"><summary>查看错误详情</summary><pre>{JSON.stringify(job.error, null, 2)}</pre></details>}

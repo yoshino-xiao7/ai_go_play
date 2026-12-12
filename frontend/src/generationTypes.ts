@@ -164,6 +164,13 @@ export type GenerationJob = {
   updated_at: string;
 };
 
+export function generationMessages(job?: Pick<GenerationJob, "message" | "error"> | null) {
+  const message = job?.message?.trim() ?? "";
+  const error = (typeof job?.error === "string" ? job.error : job?.error?.message)?.trim() ?? "";
+  // Failed jobs often carry the same text in both fields. Keep the error styling.
+  return { message: message === error ? "" : message, error };
+}
+
 export const inProgressGenerationStates = new Set([
   "pending",
   "submitting",

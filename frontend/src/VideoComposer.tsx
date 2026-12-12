@@ -9,7 +9,7 @@ import { ArrowUp, AtSign, Check, ChevronDown, Clock3, Crosshair, Film, LoaderCir
 import { api, ApiError, mediaUrl, uploadAsset } from "./api";
 import type { AssetPage } from "./types";
 import type { GenerationDraft, GenerationJob, H3Guide, ImageReference, VideoEngine } from "./generationTypes";
-import { activeGenerationStates, generationStateLabels } from "./generationTypes";
+import { activeGenerationStates, generationMessages, generationStateLabels } from "./generationTypes";
 import PromptEditor from "./PromptEditor";
 import type { PromptEditorHandle } from "./PromptEditor";
 import { normalizeVideoReferences, promptParts, referenceId, referencesAfterPromptEdit } from "./referenceModel";
@@ -67,6 +67,7 @@ export default function VideoComposer(props:Props){
   const environment=preset && !selected ? {ready:false,errors:["所选本地工作流不可用，请重新选择。"]} : profile?.engines?.[engine]??profile;
   const ready=environment?.ready;
   const active=!!job&&(activeGenerationStates.has(job.status)||job.status==="unknown");
+  const {message: jobMessage, error: jobError} = generationMessages(job);
   const liveJob=useGenerationJob(draft.last_job_id);
   useEffect(()=>{if(liveJob)setJob(liveJob);else if(!draft.last_job_id)setJob(undefined);},[liveJob,draft.last_job_id]);
   useEffect(()=>{if(blocked)setMenu(null);},[blocked]);
@@ -289,7 +290,11 @@ export default function VideoComposer(props:Props){
     <div className="video-status"><span>{width} × {height} · {h3Fps} fps · {invalidFrameCount?"帧数待校正":`${frameCount} 帧 · ${(frameCount/h3Fps).toFixed(2)} 秒`}</span><span>{job?generationStateLabels[job.status]:ready?"本地就绪":"本地未就绪"}</span></div>
     <GenerationProgress job={job} pending={!!draft.pending_submission} compact/>
     {props.draft&&!props.draft.video_options&&Number(draft.parameters.cfg)===4&&<p className="video-notice">此卡片保留旧采样配置。<button disabled={blocked||active} onClick={()=>{props.onBeginEdit();change({parameters:{...draft.parameters,cfg:1,steps:20},video_options:{engine:'native',sampler:'res_multistep',scheduler:'simple',ref_image_size:'1024'}});}}>改用 H3 推荐配置</button></p>}
-    {job&&!active&&<div className="video-job-status" role="status">{job.message}{job.error&&<span className="error">{typeof job.error==="string"?job.error:job.error.message}</span>}{job.status==="succeeded"&&<small>结果保留在当前卡片；再次生成会增加候选版本。</small>}</div>}
+    {job&&!active&&<div className="video-job-status" role={jobError?"alert":"status"}>
+      {jobMessage}
+      {jobError&&<span className="error">{jobError}</span>}
+      {job.status==="succeeded"&&<small>结果保留在当前卡片；再次生成会增加候选版本。</small>}
+    </div>}
     {!!(error||invalid||environment?.errors.length)&&<p className="video-notice" role="alert">{error||invalid||environment?.errors.join("；")}</p>}
     {draft.pending_submission&&<p className="video-notice">提交记录已保留。可重新确认同一个任务；不要重复新建请求。</p>}
     {advanced&&<div className="video-advanced"><strong>本地 H3 工作流</strong><p>任务会保存模型、参数和参考素材版本。视频 / 音频每段 2–15 秒，各类合计不超过 15 秒；最多 9 张图片、3 段视频、3 段音频，总计 12 个。</p><div className="video-parameter-grid">{["steps","cfg","seed"].map(key=><label key={key}>{{steps:"采样步数",cfg:"CFG",seed:"种子（-1 随机）"}[key]}<input type="number" aria-label={key} value={turbo&&key!=="seed"?(key==="steps"?8:1):draft.parameters[key]??0} disabled={blocked||(turbo&&key!=="seed")} min={key==="steps"?1:key==="seed"?-1:0} max={key==="steps"?100:key==="cfg"?20:undefined} step={key==="cfg"?0.5:1} onFocus={props.onBeginEdit} onChange={e=>change({parameters:{...draft.parameters,[key]:Number(e.target.value)}})}/></label>)}</div><button disabled={blocked} onClick={()=>setManaging(true)}><Settings2 size={14}/>管理 H3 模型与默认参数</button><p>768 为本地生成档，不等同于云端 2K 增强。当前素材只发送至本机 ComfyUI，云端适配尚未实现。</p></div>}
