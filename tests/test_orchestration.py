@@ -222,6 +222,37 @@ def test_canvas_run_pins_timed_guide_and_preserves_exact_frame_count(graph):
     assert jobs.requests[0]['frame_count'] == 73
 
 
+def test_plan_reports_unavailable_h3_guide_before_queueing(client, generation, png_bytes, monkeypatch):
+    from manju.video import GUIDE_NODE
+    generations, peer = generation
+    info = h3_catalog()
+    monkeypatch.setattr(generations.workflows, "object_info", lambda: info)
+    service = OrchestrationService(generations.store, generations)
+    pid = project(client)["id"]
+    guide = {"version_id": upload(client, png_bytes())["current_version_id"], "media_type": "image", "frame_idx": 35}
+    put(service, pid, [card("v", "video", video_mode="text", h3_guides=[guide])])
+    plan = service.plan(pid, {})
+    assert not plan["valid"] and plan["errors"][0]["code"] == "video_guide_unavailable"
+    assert plan["nodes"][0]["workflow_snapshot"]["h3_guides_ready"] is False
+    assert not generations.list(pid) and not peer.submissions
+    info[GUIDE_NODE] = {"input": {"required": {}}}
+    assert service.plan(pid, {})["valid"]
+
+
+def test_cached_video_respects_saved_duration_and_explicit_override(graph):
+    service, jobs, pid, versions = graph
+    jobs.video.snapshot = lambda options=None: {"defaults": {"duration": 8}, "capabilities": {"max_images": 12}}
+    put(service, pid, [card("v", "video", video_mode="text")])
+    run = service.create(pid, {"request_id": "saved-duration"})
+    service.tick()
+    jobs.finish("job-0", versions["video"])
+    service.tick()
+    assert service.get(run["id"])["status"] == "succeeded"
+    assert service.plan(pid, {})["nodes"][0]["action"] == "reuse"
+    put(service, pid, [card("v", "video", video_mode="text", duration=4)])
+    assert service.plan(pid, {})["nodes"][0]["action"] == "generate"
+
+
 def test_real_generation_protocol_image_to_video_and_result_archive(client, generation, av_bytes, monkeypatch, tmp_path):
     from manju.transfers import export_project, import_project
     generations, peer = generation

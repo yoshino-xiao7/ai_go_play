@@ -34,13 +34,15 @@
   2. **保持三维实机体积：** 确认锁定具有三维几何体积与空间透视的 `in-game 3D cel-shaded character model`，未写成 `2D illustration`、`splash art` 或 `flat 2D anime`。
   3. **三渲二特征完整：** 核查 SDF 面部平滑二分光影（无鼻翼/眼窝脏黑自阴影）、纯净无毛孔卡通肤质与克制面颊底色、多层高光二次元瞳孔与 3D 绑定口型、三维几何发束与条带高光（specular band）、风格化 PBR 金属/皮革/布料材质分离、极细本色描线与利落硬边轮廓光。
 - **真人电影档（用户指定“真人 / 实拍 / 真人电影质感”时）：** 逐镜执行「五项硬闸」核查：
-  1. **杜绝深法令纹（全局+逐镜双重锁）：** 确认全局与每个说话/哭泣镜头均显式锁定 `youthful smooth uncreased cheeks, completely flat and smooth nasolabial transition with zero nasolabial folds or marionette lines, and minimal jaw opening`，未写任何会导致鼻翼至嘴角深沟、木偶纹或刀刻皱纹的描述。
-  2. **杜绝油腻/塑料皮肤：** 确认皮肤锁定 `natural matte skin finish, soft diffused reflectance, zero oily sheen or plastic specular glare`。
+  1. **杜绝深法令纹（全局+逐镜双重锁）：** 确认全局与每个说话/哭泣镜头均显式写入正向状态 `youthful smooth cheeks with full supple volume, a soft even transition from the nose to the mouth corners, and minimal jaw opening`，未写任何会导致鼻翼至嘴角深沟、木偶纹或刀刻皱纹的描述，也未用 `zero/no` 点名这些瑕疵。
+  2. **杜绝油腻/塑料皮肤：** 确认皮肤锁定 `natural matte skin finish, soft diffused reflectance, dry evenly diffused highlights`。
   3. **杜绝高对比度与高饱和度（含高危色彩物降饱和）：** 确认影调锁定 `heavily desaturated, low-saturation cinema color grade, smooth logarithmic highlight roll-off, soft low-contrast diffused lighting, lifted milky shadows`，且正文中所有暖黄灯、红电话亭、红围巾等鲜艳物均已添加 `muted` / `pale` / `dusty` 降饱和修饰。
   4. **彻底清除 `FACS` / `AU` 代码缩写：** 确认最终 H3 英文提示词正文中**零出现** `FACS`、`AU1`、`AU4`、`AU7`、`AU17` 等学术缩写，已全部转译为具象解剖可见描述。
   5. **杜绝用力过猛与杜绝面瘫（多拍微表情验收）：** 确认关键近景/特写包含 3–4 个按时序演进的微表情节拍（`first... second... third... fourth...`）——如挽留方边说边蓄泪并在气口眨眼时缓慢滑落单滴眼泪（跨镜保留湿润泪痕），想离开方眼泛泪光却偏头 30° 拒绝直视、闭眼叹气并不耐烦打断台词。
 
 面部与光影分开验收，以下任一问题先返修：
+
+- **正面状态写法（本地 H3 CFG 1）：** 全文扫读一遍，`zero X`、`no X`、`never X`、`do not X`、`STRICTLY`、全大写强调和“不该出现”的物体清单，逐条改写为希望看到的状态；百分比、像素和坐标定位改为景别、画面区域和相对关系。动作、视线限制也写成目标落点（`keeps her gaze lowered on his hand`），不写反向禁止。
 
 - **多视图来源与侧面朝向对齐：** 若为上方脸部特写、下方全身三视图，正文须明确上方是唯一面部身份来源，下方正面/指定侧面/背面只供各自身体、衣装、装备与整体轮廓。**特别核查侧面全身图的朝向：若参考图为“正左侧面全身图”（人物面朝画左），仅在分镜中人物朝画左或从右向左移动时直接引用该侧面轮廓；严禁在人物位于画左面朝画右时错误引用正左侧面图！**
 

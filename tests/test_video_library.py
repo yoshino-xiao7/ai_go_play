@@ -33,11 +33,36 @@ def test_defaults_reach_actual_graph_and_repeated_request_is_stable(client,video
     assert changed.status_code==200
     again=client.post('/api/generations',json=payload)
     assert again.status_code==202 and again.json()['id']==job.json()['id']
+    # Explicit built-in defaults must not collide with omitted settings that
+    # resolved to different saved values at the time of the first request.
+    for change in ({"duration": 4}, {"audio": True}, {"parameters": {**payload["parameters"], "steps": 20}}):
+        conflict = client.post("/api/generations", json={**payload, **change})
+        assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "idempotency_conflict"
     service.tick()
     result=service.get(job.json()['id'])
     assert result['mapped_graph']['sample']['inputs']['steps']==7
     assert 'audio' not in result['mapped_graph']['video']['inputs']
     assert client.put('/api/video/settings',json=saved.json()).status_code==409
+
+
+def test_legacy_video_request_hash_replays_random_seed_and_checks_saved_duration(client, video_service):
+    from manju.store import fingerprint
+    service, peer = video_service
+    profile = service.video.settings()
+    profile["defaults"].update(duration=8, seed=-1)
+    service.video.update(profile)
+    body = request(project(client)["id"], parameters={}, request_id="legacy-defaults")
+    job = service.create(body)
+    # Older databases used the normalized request before merging the profile.
+    old_hash = fingerprint(service._validate_request(body))
+    with service.store.tx() as connection:
+        connection.execute("UPDATE generation_jobs SET request_hash=? WHERE id=?", (old_hash, job["id"]))
+    replay = service.create(body)
+    assert replay["id"] == job["id"] and replay["request"]["parameters"] == job["request"]["parameters"]
+    with pytest.raises(DomainError) as error:
+        service.create({**body, "duration": 4})
+    assert error.value.detail["code"] == "idempotency_conflict"
+    assert not peer.submissions
 
 
 @pytest.mark.parametrize('change',[{'duration':True},{'seed':1.5},{'cfg':21},{'width':257},{'height':2000},{'audio':'yes'},{'unknown':1}])

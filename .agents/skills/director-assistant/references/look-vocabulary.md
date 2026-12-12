@@ -96,8 +96,8 @@
 | 类别 | 精选英文词 | 要写出的画面结果 |
 |---|---|---|
 | 光学摄影与胶片媒介 | shot on 35mm Kodak Vision3 film / ARRI Alexa 65 large-format cinema camera; Cooke S4 / ARRI Signature Prime optical lens; fine organic film grain | 真实院线大画幅电影摄影机与定焦光学镜头质感，自然的浅景深散景与细腻有机的银盐颗粒，拒绝廉价数码视频感与过度锐化 |
-| 去法令纹与饱满面颊 | supple cheek volume; smooth and soft nasolabial transition; relaxed mid-face soft tissue without deep-carved nasolabial folds or harsh marionette creases | 面颊饱满自然，鼻翼至嘴角过渡柔和顺滑，说话、微笑或情绪变化时绝不拉出刀刻般深陷的法令纹、木偶纹或干瘪老态褶皱 |
-| 清爽哑光电影肤质（去油光） | natural matte skin finish; soft diffused epidermal reflectance; subtle organic skin micro-texture with fine vellus hair; zero oily sheen or plastic specular glare | 皮肤呈清爽透气的自然哑光微绒漫反射，额头、鼻梁与颧骨绝无油汗反光、蜡像塑料光斑或假人美颜磨皮感 |
+| 去法令纹与饱满面颊 | supple cheek volume; smooth and soft nasolabial transition; relaxed, softly rounded mid-face soft tissue | 面颊饱满自然，鼻翼至嘴角过渡柔和顺滑，说话、微笑或情绪变化时绝不拉出刀刻般深陷的法令纹、木偶纹或干瘪老态褶皱 |
+| 清爽哑光电影肤质（去油光） | natural matte skin finish; soft diffused epidermal reflectance; subtle organic skin micro-texture with fine vellus hair; dry, evenly diffused highlights | 皮肤呈清爽透气的自然哑光微绒漫反射，额头、鼻梁与颧骨绝无油汗反光、蜡像塑料光斑或假人美颜磨皮感 |
 | 柔和低对比度与高光滚降 | smooth logarithmic highlight roll-off; soft low-to-medium filmic contrast; gentle shadow fall-off with lifted readable darks; large diffused motivated window/practical key light | 亮部像胶片一样平顺柔和收束不过曝，明暗交界线宽广温润，暗部通透有空气感而不死黑，拒绝刺眼硬光与高对比度数字切割 |
 | 克制低饱和电影调色 | restrained desaturated cinema color palette; neutral authentic skin tone reproduction; subtle tonal separation | 整体色彩饱和度克制内敛，肤色还原真实中性（不泛橘红或死白），环境色彩雅致沉稳，拒绝高饱和霓虹糖果色 |
 | FACS 亚毫米级内敛演技 | understated screen acting; subtle FACS micro-expression control (trace AU1/AU4/AU7); relaxed lower face and jaw; nuanced ocular focus and natural catchlights; quiet breath modulation | 演员表演克制内敛、毫不费力：靠眼神聚焦、眼睑微张力、呼吸起伏和毫厘级唇角变化传情，中下脸肌肉松弛，绝不用力过猛、挤眉弄眼或张大嘴咆哮 |
@@ -107,7 +107,7 @@
 | 易引发 AI 伪影的词 | 翻车后果 | 在真人电影档中的强制改写 |
 |---|---|---|
 | `ultra-detailed pores, deep wrinkles, hyper-realistic skin creases, intense facial lines` | 触发 AI 过度雕刻通道，生成刀割般的深法令纹、木偶纹与显老沟壑 | 改为 `supple cheek volume, smooth nasolabial transition, natural matte skin finish with subtle soft micro-texture` |
-| `dewy skin, glossy skin, sweaty face, shiny highlights, specular skin reflection` | 变成满脸涂油、塑料反光或刚抹了猪油的劣质 AI 脸 | 改为 `natural matte skin finish, soft diffused skin reflectance, zero oily sheen or plastic glare` |
+| `dewy skin, glossy skin, sweaty face, shiny highlights, specular skin reflection` | 变成满脸涂油、塑料反光或刚抹了猪油的劣质 AI 脸 | 改为 `natural matte skin finish, soft diffused skin reflectance, dry evenly diffused highlights` |
 | `high contrast, dramatic harsh shadows, vibrant colors, rich saturation, HDR, 8K sharp` | 画面像廉价高对比度短视频滤镜，肤色橘红高饱和，暗部死黑 | 改为 `soft low-to-medium filmic contrast, smooth logarithmic highlight roll-off, restrained desaturated cinema color grade` |
 | `intense emotional outburst, crying hard, screaming, wide eyes, contorted face, dramatic grimace` | 演员五官乱飞、用力过猛、嘴角剧烈抽动并瞬间拉出深法令纹 | 改为 `understated cinematic performance, subtle FACS micro-expression control, relaxed lower face, emotion carried through quiet gaze and breath` |
 
@@ -115,4 +115,4 @@
 
 中文可写：采用 35mm 胶片与 ARRI Alexa 65 大画幅院线实拍电影摄影质感：演员面部保持平滑饱满的面颊体积与柔和的鼻唇过渡，彻底杜绝深陷的法令纹与沟壑黑影；肤质为自然清爽的哑光微绒漫反射，无油腻反光或塑料蜡感。由场景真实柔光塑形，呈现宽动态范围的对数高光柔和滚降、温和低对比度明暗过渡与克制低饱和度的电影调色。表演遵循大银幕内敛派法则与 FACS 微肌肉控制，中下脸保持松弛，以眼神聚焦、眼睑微张力、呼吸节律与毫米级唇部微动传递深层情绪，自然松弛、绝不用力过猛。
 
-英文可裁剪为：`Live-action cinema photography shot on 35mm film with ARRI Alexa 65 optical characteristics. The actor features supple cheek volume, a smooth nasolabial transition free of deep-carved folds, and a natural matte skin finish with zero oily sheen or plastic specular glare. Lit by soft motivated diffused light with smooth logarithmic highlight roll-off, gentle low-to-medium filmic contrast, and a restrained desaturated color palette. The performance is understated and naturalistic, driven by subtle FACS micro-expressions—nuanced eye focus, trace eyelid tension, quiet breath and a relaxed lower face without melodramatic overacting.`
+英文可裁剪为：`Live-action cinema photography shot on 35mm film with ARRI Alexa 65 optical characteristics. The actor features supple cheek volume, a smooth, softly rounded nasolabial transition, and a natural matte skin finish with dry, evenly diffused highlights. Lit by soft motivated diffused light with smooth logarithmic highlight roll-off, gentle low-to-medium filmic contrast, and a restrained desaturated color palette. The performance is understated and naturalistic, driven by subtle FACS micro-expressions—nuanced eye focus, trace eyelid tension, quiet breath and a relaxed lower face in an understated delivery.`

@@ -42,7 +42,7 @@
 当角色心死、只想离开且不想再听对方解释时，**严禁写成两人深情对视**！必须用「视线回避 + 不耐烦呼吸/闭眼 + 泪光克制不落」体现心理防御与决绝：
 1. **Beat 1（偏头拒看与泪光闪烁）：** 被拉住停下时，依然将头偏开 30° 朝向离场方向或地面，绝不抬头看男生的脸；微红的下眼睑浮现一层晶莹闪烁的泪光却忍住不落（`she refuses to meet his eyes, keeping her chin turned 30 degrees away while shimmering, unshed tear light brims along her tightened lower eyelids`）；
 2. **Beat 2（不耐烦闭眼与短促鼻息）：** 听完对方辩解的尾音，流露出极度不耐烦与心累的微表情——双眼用力闭上 0.3 秒，从鼻腔喷出一口短促焦躁的叹息（`with a micro-expression of sheer impatience and emotional exhaustion, she squeezes her eyes shut for 0.3 seconds and lets out a short, restless nasal sigh`）；
-3. **Beat 3（视线仅落手腕、干脆打断台词）：** 睁眼后目光仅斜睨向对方抓着自己衣袖的手（视线停在手腕/胸口以下，绝不上移对视），面颊与鼻唇沟保持平滑松弛，以偏快、冷淡干脆的语速开口打断对方（`she opens her eyes to stare down only as far as his hand gripping her sleeve—never lifting her gaze to his face—and cuts him off in a brisk, impatiently clipped tone`）；
+3. **Beat 3（视线仅落手腕、干脆打断台词）：** 睁眼后目光仅斜睨向对方抓着自己衣袖的手（视线停在手腕/胸口以下，绝不上移对视），面颊与鼻唇沟保持平滑松弛，以偏快、冷淡干脆的语速开口打断对方（`she opens her eyes and keeps her gaze lowered on his hand gripping her sleeve, her eyes staying at wrist level, and cuts him off in a brisk, impatiently clipped tone`）；
 4. **Beat 4（移开目光与甩手决绝转身）：** 停顿间下唇轻抿 1 毫米，将泛着泪光的视线彻底移向远方街道，说完最后一句后依然不看对方一眼，果断发力向下甩开对方的手，转身大步离开。
 
 #### 情境 C：留守方「原地目送离去，慢慢开始克制崩溃」的四拍演进链（含跨镜泪痕继承）

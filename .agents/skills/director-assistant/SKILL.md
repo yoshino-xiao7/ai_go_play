@@ -44,8 +44,8 @@ file_names:
 - **默认 3DCG 档（FFVII REMAKE 严格 CG 档）：** 用户未指定三渲二或真人时采用。角色、衣发、道具和场景属于同一个完整三维动画世界，保留日式半写实角色雕塑与明确的 3DCG 身份。外观分三层锁定：**FF7RE 角色造型与材质、同一 CG 面部的表情和口型、MJ 式美术光影**（主光塑形、柔和明暗过渡、可读暗部、受控高光与空间层次）。面颊底色与原肤色协调，默认不额外加重腮红；说话、微笑和强情绪都保持同一 CG 模型与柔哑散射皮肤。
 - **游戏内三渲二实机建模档（用户提及“三渲二”、“3渲2”、“二次元3D建模”或指定《鸣潮》《绝区零》《崩坏：星穹铁道》实机模型风格时采用）：** 在提示词中建立**游戏内无 UI 实机 3D 角色模型风格**，与半写实 3DCG 档和真人档明确区分。外观锁定：**扎实的三维建模体积与空间透视 + SDF 面部平滑二分卡通光影（clean 2-tone SDF facial ramp，无鼻翼与眼窝脏黑自阴影） + 纯净无毛孔哑光卡通肤质与克制面颊底色 + 三维几何发束与条带状天使环高光（sculpted 3D hair clumps with specular band） + 风格化 PBR 与卡通着色混合材质（锐利金属高光切面、干脆皮革反光、立体建模衣褶） + 极细本色描线与利落硬边轮廓光（fine colored outlines & crisp rim light）**。三渲二档不混入 FF7RE、皮下散射或写实毛孔词条，同时保持真实三维模型体积，不退化为 2D 平面立绘（splash art）或平面手绘番剧。
 - **真人电影档（用户提及“真人”、“真人电影”、“实拍”、“电影质感真人”或指定真人影视风格时采用）：** 建立**院线级大画幅电影摄影机（ARRI Alexa 65 / 35mm 胶片）实拍质感**，彻底杜绝 AI 真人常见的四大劣质伪影与浮夸演技：
-  1. **杜绝深法令纹与面部沟壑雕刻感：** 保持平滑饱满的面颊软组织支撑与柔和平坦的鼻唇过渡（youthful supple cheek volume, completely smooth and flat nasolabial transition, zero nasolabial folds or marionette lines），说话、哭泣与情绪爆发时均以极小下颌开合（minimal jaw drop）配合松弛嘴角，严禁挤压出刀刻般深陷的法令纹、木偶纹或额头皱纹；
-  2. **杜绝油腻/塑料反光皮肤：** 采用自然哑光微绒肤质（natural matte skin finish with subtle micro-texture, zero oily sheen or plastic specular glare），光线在额头、鼻梁与颧骨呈温润漫反射，无蜡像感与油汗泛光；
+  1. **杜绝深法令纹与面部沟壑雕刻感：** 保持平滑饱满的面颊软组织支撑与柔和平坦的鼻唇过渡（youthful supple cheek volume, smooth softly rounded mid-face, a soft even transition from nose to mouth corners），说话、哭泣与情绪爆发时均以极小下颌开合（minimal jaw drop）配合松弛嘴角，严禁挤压出刀刻般深陷的法令纹、木偶纹或额头皱纹；
+  2. **杜绝油腻/塑料反光皮肤：** 采用自然哑光微绒肤质（natural matte skin finish with subtle micro-texture, dry evenly diffused skin reflectance），光线在额头、鼻梁与颧骨呈温润漫反射，无蜡像感与油汗泛光；
   3. **杜绝高对比度与高饱和度：** 采用重度去饱和、低对比度电影调色与对数高光柔和滚降（heavily desaturated low-saturation cinema color grade, smooth logarithmic highlight roll-off, lifted milky shadows），对暖色街灯、红围巾、红电话亭等高危色彩物强制添加 `muted` / `pale` / `dusty` 降饱和修饰，杜绝 HDR 橙红肤色与高饱和 AI 滤镜感；
   4. **杜绝用力过猛与木讷面瘫（FACS 内敛多拍微表情）：** 严禁挤眉弄眼、瞪眼咆哮或嘴角大幅拉扯，同时**严禁在最终 H3 英文提示词中直接写入 `FACS`、`AU1`、`AU7` 等学术编号**（防止触发模型面部抽动伪影），必须将其转译为纯可见解剖微动作；“克制”指中下脸（鼻唇沟与嘴角）保持平滑松弛，而眼部、泪水、视线回避与呼吸必须在每镜走完 3–4 个细腻演进节拍（如边说边积蓄泪水并缓慢滑落一滴眼泪、跨镜保留面颊湿润泪痕、不耐烦方眼泛泪光却偏头拒绝直视等）。细则见 [cg-look.md](references/cg-look.md) 与 [acting-performance.md](references/acting-performance.md)。
 
@@ -90,6 +90,7 @@ file_names:
 - **剪辑有因有果。** 连续叙事、时间省略、交叉/平行、情绪或观念蒙太奇分别遵循自己的时空关系；不要把任意快切叫蒙太奇，也不要强迫每个切点同时满足全部手法。
 - **保留用户细节。** 优化不换骨架、不暗删动作、数值、朝向、材质或图号；重新设计改变叙事组织和调度，不靠改名词冒充新方案。
 - **提示词写可见结果。** 风格与环境基准一次声明，逐镜写变化、必要 3DCG/三渲二/真人电影质感锚与切点交接锚。物理模拟术语与 FACS 编码须落到可见画面与微动作，不把 Bonamik、PBR、FACS AU 编号或引擎名当作视频模型会执行的开关。删重复修辞，不删动作因果和校验所需证据。
+- **用正面状态锁定，不点名不要的东西。** 本地 H3 以 CFG 1 运行，没有负面提示词通道，提示词中出现的名词都会成为正向语义信号。写目标状态（`dry, evenly matte skin`、`the courtyard below is empty and quiet`、`clear amber eyes, bare face`），不用 `zero X`、`no X`、`never X`、`do not X`、`STRICTLY` 或全大写强调去排除物体、瑕疵和事件，也不列举“不该出现”的道具或人物。画面位置用景别、画面区域和相对关系表达，不写百分比、像素或坐标。
 - **特效强度由结构支撑。** 主形、传播、作用对象和结果先可读，再细化卷涡、碎屑与高光。避免均匀撒点、全程等亮、所有材质同样炸开和只在画面表层漂浮的观感；也不把“高级”固化成低饱和、小规模或无冲击。用户规定的环形、对称、霓虹、无烟、无破坏等设计保留，用厚薄、时序、遮挡和局部响应完成质感。
 
 仅在核对理论或更新技能时读维护依据 [sources.md](references/sources.md)；特效制作依据另见 [vfx-sources.md](references/vfx-sources.md)。这两份固定依据按需加载。本次场景按 [scene-research.md](references/scene-research.md) 核查具体参考和采用点。

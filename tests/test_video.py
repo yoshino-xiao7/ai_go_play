@@ -199,6 +199,30 @@ def av_bytes(tmp_path):
     return path.read_bytes(),wav.read_bytes(),output.read_bytes()
 
 
+def test_guide_time_uses_saved_duration_when_omitted(client, video_service, png_bytes, monkeypatch):
+    service, peer = video_service
+    info = h3_catalog()
+    info[GUIDE_NODE] = {"input": {"required": {}}}
+    monkeypatch.setattr(service.workflows, "object_info", lambda: info)
+    pid = project(client)["id"]
+    version = upload(client, png_bytes())["current_version_id"]
+    guide = {"version_id": version, "frame_idx": 150, "media_type": "image"}
+    body = request(pid, request_id="late-guide", h3_guides=[guide])
+    profile = service.video.settings()
+    profile["defaults"]["duration"] = 8
+    service.video.update(profile)
+    first = client.post("/api/generations", json=body)
+    assert first.status_code == 202, first.text
+    assert first.json()["request"]["duration"] == 8
+    profile = service.video.settings()
+    profile["defaults"]["duration"] = 4
+    service.video.update(profile)
+    assert client.post("/api/generations", json=body).json()["id"] == first.json()["id"]
+    short = client.post("/api/generations", json={**body, "request_id": "short-guide"})
+    assert short.status_code == 422 and short.json()["detail"]["code"] == "video_guide_out_of_range"
+    assert not peer.submissions
+
+
 def test_timed_guides_keep_reference_slots_and_pin_media(client, video_service, png_bytes, av_bytes, monkeypatch):
     service, peer = video_service
     catalog = h3_catalog()
@@ -275,6 +299,36 @@ def test_timed_guides_reject_missing_node_and_incompatible_assets(client, video_
         assert response.json()["detail"]["code"] == error
 
 
+def test_reference_notes_stay_inside_subject_definitions(client,video_service,png_bytes):
+    service,_=video_service;p=project(client)
+    image=upload(client,png_bytes())['current_version_id']
+    prompt=("subject_definitions:\n<Subject 1> is the girl in <Picture 1>.\n\nsummary:\n[reference generation] She waves.\n\n"
+            "detailed_description:\n[Shot 1] She waves.\n\noverall_soundscape:\nSoft wind.\n\nnon_diegetic_music:\nN/A")
+    r=client.post('/api/generations',json=request(p['id'],video_mode='reference',prompt=prompt,request_id='notes',
+        references=[{'id':'girl','version_id':image,'purpose':'identity','use_description':True,'description':'短发，蓝色校服'}]))
+    assert r.status_code==202,r.text
+    compiled=r.json()['request']['compiled_prompt']
+    definitions,rest=compiled.split('\n\nsummary:\n')
+    assert definitions.splitlines()[1:]==['<Subject 1> is the girl in <Picture 1>.','<Picture 1> notes: 短发，蓝色校服',
+        "<Picture 1> provides the character's face, hairstyle, outfit and identity; the character appears as one person inside the current scene's own setting and pose."]
+    assert rest.endswith('non_diegetic_music:\nN/A')
+
+
+@pytest.mark.parametrize("header", ["subject_definitions: A cat.", "  subject_definitions ： A cat."])
+def test_reference_notes_precede_inline_sections(header):
+    from manju.video import attach_reference_notes
+    rest = "  summary: Cat naps.\noverall_soundscape: Purring.\nnon_diegetic_music: N/A"
+    prompt = header + "\r\n" + rest
+    assert attach_reference_notes(prompt, ["Cat details."]) == header + "\nCat details.\n\n" + rest
+
+
+def test_reference_notes_fall_back_to_appending_for_free_text():
+    from manju.video import attach_reference_notes
+    assert attach_reference_notes('A girl waves.',['<Picture 1> provides the composition and scene layout.'])=='A girl waves.\n<Picture 1> provides the composition and scene layout.'
+    assert attach_reference_notes('subject_definitions:\r\n<Subject 1> is a cat.',['x'])=='subject_definitions:\r\n<Subject 1> is a cat.\nx'
+    assert attach_reference_notes('A girl waves.',[])=='A girl waves.'
+
+
 def test_multimodal_slots_graph_and_same_card_candidates(client,video_service,png_bytes,av_bytes):
     service,peer=video_service;p=project(client)
     image=upload(client,png_bytes());video=upload(client,av_bytes[0],'motion.mp4');audio=upload(client,av_bytes[1],'voice.wav')
@@ -285,7 +339,7 @@ def test_multimodal_slots_graph_and_same_card_candidates(client,video_service,pn
     job=r.json()
     prompt, camera_direction = job['request']['compiled_prompt'].split('\n')
     assert prompt == '<Picture 1>参考<Video 1><Audio 1>'
-    assert camera_direction.startswith('<Video 1>：只参考这段视频的摄影机')
+    assert camera_direction.startswith('<Video 1> provides only the camera movement')
     service.tick();job=service.get(job['id']);assert job['status']=='queued',job
     graph=job['mapped_graph'];condition=graph['condition']['inputs']
     assert condition['ref_images.ref_image_1']==['input_image_1_size',0]

@@ -2,6 +2,7 @@
 from copy import deepcopy
 from pathlib import Path
 import json
+import re
 from .store import DomainError, encode, now
 from .video_inputs import (
     VIDEO_OPTIONS, FIRST_FRAME_COUNT, FRAME_COUNT_STEP, MAX_FRAME_COUNT, MAX_GUIDES, FPS,
@@ -18,6 +19,29 @@ GUIDE_NODE = "MiniMaxH3AddGuide"
 MODEL_FIELDS = {"fl2va": ("UNETLoader", "unet_name"), "ref2va": ("UNETLoader", "unet_name"),
                 "clip": ("CLIPLoader", "clip_name"), "video_vae": ("VAELoader", "vae_name"), "audio_vae": ("VAELoader", "vae_name")}
 REQUIRED = ["UNETLoader","CLIPLoader","VAELoader","MiniMaxH3ImageToVideo","MiniMaxH3ReferenceToVideo","MiniMaxH3SigmaShift","KSampler","ConditioningZeroOut","LTXVSeparateAVLatent","VAEDecodeTiled","VAEDecodeAudio","CreateVideo","SaveVideo","LoadImage","LoadAudio","LoadVideo","GetVideoComponents","ImageScaleToMaxDimension"]
+# Reference-purpose notes stay in English positive phrasing: local H3 runs at CFG 1, so every
+# noun in the prompt acts as a positive signal and the official rewrite format is English.
+REFERENCE_INTENTS = {
+    "identity": " provides the character's face, hairstyle, outfit and identity; the character appears as one person inside the current scene's own setting and pose.",
+    "composition": " provides the composition and scene layout.",
+    "motion": " provides the motion rhythm and camera movement.",
+    "voice": " provides the speaker's voice identity and vocal timbre only; the speaker delivers the new dialogue written for the current scene, with emotion, pace, pauses and delivery that follow the current scene.",
+    "camera": " provides only the camera movement direction, pacing and framing changes; characters, actions and setting follow the current shot description.",
+}
+H3_SECTION = re.compile(r"^[ \t]*(subject_definitions|summary|retention_analysis|detailed_description|integrated_multimodal_description|overall_soundscape|non_diegetic_music)[ \t]*[:：]", re.M)
+
+def attach_reference_notes(prompt, notes):
+    """Place reference notes inside subject_definitions instead of after the audio fields."""
+    if not notes:
+        return prompt
+    sections = list(H3_SECTION.finditer(prompt))
+    for index, match in enumerate(sections):
+        if match.group(1) != "subject_definitions":
+            continue
+        end = sections[index+1].start() if index+1 < len(sections) else len(prompt)
+        body = prompt[:end].rstrip()
+        return body + "\n" + "\n".join(notes) + ("\n\n" + prompt[end:] if end < len(prompt) else "")
+    return prompt + "\n" + "\n".join(notes)
 
 def compatible_model(role, filename):
     name=filename.lower()
@@ -25,6 +49,16 @@ def compatible_model(role, filename):
         "fl2va":("fl2va","hybrid"), "ref2va":("ref2va","hybrid"),
         "clip":("qwen",), "video_vae":("video",), "audio_vae":("audio",),
     }[role])
+
+def with_video_defaults(payload, workflow):
+    """Use the selected workflow's frozen defaults for both submission and replay."""
+    defaults = workflow.get("defaults", {})
+    parameters = {k: v for k, v in defaults.items() if k not in ("duration", "audio")}
+    return {**payload,
+            "duration": payload.get("duration", defaults.get("duration", DEFAULTS["duration"])),
+            "audio": payload.get("audio", defaults.get("audio", DEFAULTS["audio"])),
+            "parameters": {**parameters, **payload.get("parameters", {})}}
+
 
 def normalize_video(payload, base):
     clean = deepcopy(payload)
@@ -246,10 +280,8 @@ class H3Adapter:
             for ref in sorted(request["references"],key=lambda r:len(r.get("title","")),reverse=True):
                 if ref.get("title"):prompt=prompt.replace("@"+ref["title"],slots[ref["id"]])
         else:prompt="".join(p["text"] if p["type"]=="text" else slots[p["reference_id"]] for p in parts)
-        settings=[slots[r["id"]]+" 的设定："+r["description"] for r in request["references"] if r.get("use_description") and r.get("description")]
-        intents={"identity":"只参考人物外貌、服装与身份；画面中是同一个角色，不复制参考图的多视图排版或背景。", "composition":"参考构图和场景布局。", "motion":"参考动作节奏和镜头运动。", "voice":"Use this audio only for speaker identity and vocal timbre. Speak the NEW dialogue specified in the current scene. Emotion, pace, pauses and delivery must follow the current scene. Do not copy the reference words, rhythm, performance or background sound."}
-        intents["camera"] = "只参考这段视频的摄影机移动方向、节奏与构图变化，沿用当前镜头描述中的人物、动作和场景。"
-        settings.extend(slots[r["id"]]+"："+intents[r["purpose"]] for r in request["references"] if r.get("purpose") in intents)
+        settings=[slots[r["id"]]+" notes: "+r["description"] for r in request["references"] if r.get("use_description") and r.get("description")]
+        settings.extend(slots[r["id"]]+REFERENCE_INTENTS[r["purpose"]] for r in request["references"] if r.get("purpose") in REFERENCE_INTENTS)
         for ref in request["references"]:
             if ref.get("purpose") == "voice" and ref["media_type"] == "audio" and ref.get("node_id"):
                 portrait = next((image for image in request["references"] if image["media_type"] == "image" and image.get("node_id") == ref["node_id"]), None)
@@ -257,7 +289,7 @@ class H3Adapter:
                     settings.append(slots[ref["id"]] + " provides the voice identity of the character shown in " + slots[portrait["id"]] + ".")
         request["reference_slots"]=slots
         prompt = compile_camera_motion(prompt, request.get("camera_motion"))
-        return prompt+("\n"+"\n".join(settings) if settings else "")
+        return attach_reference_notes(prompt, settings)
 
     def prepare(self,job,files):
         r=job["request"];m=job["workflow_snapshot"]["models"]

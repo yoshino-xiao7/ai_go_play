@@ -8,7 +8,7 @@ from manju.speech import ENGINE, NODE
 from manju.store import DomainError
 from test_generation import generation
 from test_speech import voice_bytes
-from test_video import av_bytes, h3_catalog
+from test_video import GUIDE_NODE, av_bytes, h3_catalog
 
 
 @pytest.fixture
@@ -90,6 +90,35 @@ def test_batch_skips_unknown_and_archive_preserves_source_and_fixed_inputs(clien
     source = next(n for n in canvas['nodes'] if n['id'] == 'a')
     assert source['data']['generation']['references'][0]['version_id'] == copied['audio_version_id']
     assert not source['data']['generation'].get('last_job_id')
+
+
+def test_batch_preserves_h3_length_and_guides_and_checks_trim(client, batch, png_bytes):
+    pid, service, peer, _, _ = batch
+    service.workflows.object_info()[GUIDE_NODE] = {"input": {"required": {}}}
+    version = upload(client, png_bytes())["current_version_id"]
+    canvas = service.store.canvas(pid)
+    draft = next(n for n in canvas["nodes"] if n["id"] == "v")["data"]["generation"]
+    draft.update(frame_count=124, h3_guides=[{"version_id": version, "media_type": "image", "frame_idx": 35}])
+    service.store.save_canvas(pid, canvas)
+    path = f"/api/projects/{pid}/production/generate"
+    production = client.app.state.production
+    shots = production.get(pid)
+    shots["shots"][0]["trim_start"] = .25  # 126 frames including the 5-second shot
+    production.save(pid, shots)
+    rejected = client.post(path, json={"kinds": ["video"]}).json()
+    assert not rejected["jobs"] and rejected["errors"][0]["code"] == "production_video_too_short"
+    assert service.list(pid) == []
+
+    shots = production.get(pid)
+    shots["shots"][0]["trim_start"] = 4 / 24  # exactly the 124 requested frames
+    production.save(pid, shots)
+    result = client.post(path, json={"kinds": ["video"]}).json()
+    assert not result["errors"], result
+    job = result["jobs"][0]["request"]
+    assert job["frame_count"] == 124
+    assert job["h3_guides"][0]["snapshot"]["id"] == version
+    assert job["h3_guides"][0]["frame_idx"] == 35
+    assert not peer.submissions
 
 
 def test_batch_video_covers_shot_duration_and_rejects_overlong_shot(client, batch):

@@ -16,7 +16,7 @@ import httpx
 from PIL import Image, ImageOps
 
 from .media import probe_media, find_binary, run_process
-from .video import H3Adapter, normalize_video
+from .video import H3Adapter, normalize_video, with_video_defaults
 from .video_inputs import frame_count, guide_file_key, validate_guide
 from .camera_motion import linked_camera_motion
 from .speech import SpeechAdapter, normalize_speech
@@ -51,6 +51,14 @@ CREATE INDEX IF NOT EXISTS idx_generations_project ON generation_jobs(project_id
 CREATE INDEX IF NOT EXISTS idx_generations_status ON generation_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_generation_inputs_version ON generation_inputs(version_id);
 """
+
+
+def _remove_temporary_input(path: Path):
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        # A Windows file lock must not mask the conversion error or undo a successful upload.
+        logging.getLogger(__name__).warning("无法清理临时输入文件 %s，请检查文件占用和目录权限。", path.name)
 
 
 class GenerationService:
@@ -176,9 +184,22 @@ class GenerationService:
         with self.store.tx():
             existing = self.store.conn.execute("SELECT * FROM generation_jobs WHERE request_id=?", (key,)).fetchone()
             if existing:
-                if existing["request_hash"] != request_hash:
+                job = self._decode(existing)
+                matches = existing["request_hash"] == request_hash
+                if video and video_adapter is self.video and job["workflow_id"] == request["workflow_id"]:
+                    resolved = self._validate_request(with_video_defaults(payload, job["workflow_snapshot"]))
+                    if matches:
+                        # Older jobs hashed the built-in defaults before applying
+                        # saved settings. Check the actual values as well.
+                        accepted = job["request"]
+                        if resolved["parameters"]["seed"] == -1:
+                            resolved["parameters"]["seed"] = accepted["parameters"]["seed"]
+                        matches = all(resolved[k] == accepted[k] for k in ("duration", "audio", "parameters"))
+                    else:
+                        matches = existing["request_hash"] == fingerprint({"h3": resolved})
+                if not matches:
                     raise DomainError(409, "相同请求标识已用于其他生成参数。", "idempotency_conflict")
-                return self._decode(existing)
+                return job
             self.store.project(request["project_id"], include_deleted=False)
             canvas = self.store.canvas(request["project_id"])
             nodes = {node["id"]: node for node in canvas["nodes"]}
@@ -199,13 +220,9 @@ class GenerationService:
                 request["cost_estimate"] = estimate_cost(request)
             workflow = copy.deepcopy(workflow_snapshot or (self.openai.snapshot(request["workflow_id"].removeprefix(OPENAI_PREFIX)) if external else video_adapter.snapshot(request.get("video_options")) if video else audio_adapter.snapshot() if speech else self.workflows.get(request["workflow_id"])))
             if video and video_adapter is self.video:
-                defaults=workflow.get("defaults",{})
-                # Apply saved defaults after the idempotency check. A retry keeps
-                # its resolved request and snapshot, even if global settings change.
-                request=self._validate_request({**payload,
-                    "duration":payload.get("duration",defaults.get("duration",4)),
-                    "audio":payload.get("audio",defaults.get("audio",True)),
-                    "parameters":{**{k:v for k,v in defaults.items() if k not in ("duration","audio")},**payload.get("parameters",{})}})
+                request = self._validate_request(with_video_defaults(payload, workflow))
+                # Hash before linking mutable canvas motion or drawing a random seed.
+                request_hash = fingerprint({"h3": request})
                 if source and parent_job_id is None and "camera_motion" not in request:
                     motion = linked_camera_motion(nodes, canvas["edges"], source)
                     if motion is not None:
@@ -609,8 +626,16 @@ class GenerationService:
                 from .video_inputs import prepare_reference
                 token=hashlib.sha256(encode(reference).encode()).hexdigest()[:16]
                 extension={"image":".png","video":".mp4","audio":".wav"}[reference["media_type"]]
-                temporary=self.store.root / "temp" / f"video-ref-{job['id']}-{token}{extension}"
-                path=prepare_reference(path,temporary,reference,job["request"]["parameters"])
+                # The upload name stays stable. Only local conversion may be retried.
+                for attempt in range(2):
+                    temporary = self.store.root / "temp" / f"video-ref-{new_id()}{extension}"
+                    try:
+                        path = prepare_reference(path, temporary, reference, job["request"]["parameters"])
+                        break
+                    except DomainError as error:
+                        if attempt or error.detail["code"] != "video_reference_write_denied":
+                            raise
+                        _remove_temporary_input(temporary)
             elif version["mime"].startswith("video/"):
                 ffmpeg = find_binary("ffmpeg")
                 if not ffmpeg:
@@ -642,7 +667,7 @@ class GenerationService:
             return "/".join(part for part in (subfolder, name) if part)
         finally:
             if temporary:
-                temporary.unlink(missing_ok=True)
+                _remove_temporary_input(temporary)
 
     def _submit(self, job):
         if job["backend_url"] != f"http://127.0.0.1:{self.comfy.port}":

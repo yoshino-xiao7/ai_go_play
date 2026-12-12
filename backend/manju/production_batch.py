@@ -3,6 +3,8 @@ import copy
 import math
 
 from .store import DomainError, fingerprint, new_id
+from .video import PROFILE_ID as H3_PROFILE
+from .video_inputs import FPS
 
 
 def generate_shots(store, generations, production, project_id, payload):
@@ -60,7 +62,17 @@ def generate_shots(store, generations, production, project_id, payload):
                     request['prompt'] = shot['dialogue']
                     request['prompt_parts'] = [{'type': 'text', 'text': shot['dialogue']}]
                 else:
-                    required = math.ceil(shot['trim_start'] + shot['duration'])
+                    end = shot['trim_start'] + shot['duration']
+                    if request.get('workflow_id', H3_PROFILE) == H3_PROFILE:
+                        for field in ('frame_count', 'h3_guides'):
+                            if field in draft:
+                                request[field] = draft[field]
+                        frames = request.get('frame_count')
+                        if type(frames) is int and frames / FPS + 1e-6 < end:
+                            result['errors'].append({**note, 'code': 'production_video_too_short',
+                                                     'message': '精确帧数不足以覆盖镜头入点和时长，请增加帧数或缩短镜头。'})
+                            continue
+                    required = math.ceil(end)
                     if required > 15:
                         result['errors'].append({**note, 'code':'production_generation_too_long', 'message':'当前视频生成最长15秒，请拆分镜头或调整入点与时长。'})
                         continue

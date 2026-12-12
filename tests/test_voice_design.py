@@ -153,8 +153,8 @@ def test_video_voice_reference_preserves_native_audio_and_current_delivery(clien
     job = service.create({'kind': 'video', 'project_id': p['id'], 'workflow_id': 'builtin-h3-local',
         'prompt': '她哽咽着说：妈，我回来了。', 'video_mode': 'reference', 'audio': True,
         'references': [{'version_id': audio, 'purpose': 'voice'}], 'parameters': {'seed': 20}})
-    assert 'NEW dialogue' in job['request']['compiled_prompt']
-    assert 'Do not copy the reference words' in job['request']['compiled_prompt']
+    assert 'new dialogue written for the current scene' in job['request']['compiled_prompt']
+    assert 'Do not copy' not in job['request']['compiled_prompt']
     service.tick()
     graph = service.get(job['id'])['mapped_graph']
     assert graph['video']['inputs']['audio'] == ['audio', 0]

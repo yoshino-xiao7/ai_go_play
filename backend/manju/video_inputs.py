@@ -46,6 +46,9 @@ def normalize_guides(payload, request):
     if not guides:
         return
 
+    # The first validation pass has no workflow snapshot yet. When duration
+    # is omitted, submission and planning revalidate against the saved value.
+    limit = frame_count(request) if count is not None or "duration" in payload else MAX_FRAME_COUNT
     result = []
     for guide in guides:
         if not isinstance(guide, dict):
@@ -59,7 +62,7 @@ def normalize_guides(payload, request):
                 or kind not in ("image", "video", "audio")
                 or type(use_audio) is not bool or (use_audio and kind != "video")):
             raise DomainError(422, "请选择固定版本的图片、视频或音频作为定帧引导。", "video_guide_invalid")
-        if type(index) is not int or not 0 <= index < frame_count(request):
+        if type(index) is not int or not 0 <= index < limit:
             raise DomainError(422, "引导起始帧超出生成范围。", "video_guide_out_of_range")
         if (type(start) not in (int, float) or not math.isfinite(start) or start < 0
                 or (end is not None and (type(end) not in (int, float) or not math.isfinite(end) or end <= start))
@@ -134,7 +137,9 @@ def normalize_inputs(request, raw_references):
             raise DomainError(422, "裁切区域须在图片范围内。", "video_reference_crop")
         ref["crop"] = crop
         for key in ("clip_start", "clip_end"):
-            value = raw.get(key, 0 if key == "clip_start" else None)
+            value = raw.get(key)
+            if key == "clip_start" and value is None:
+                value = 0
             if value is not None and (type(value) not in (int, float) or not math.isfinite(value) or value < 0):
                 raise DomainError(422, "参考片段时间无效。", "video_reference_clip")
             ref[key] = value
@@ -198,7 +203,21 @@ def prepare_reference(path, destination, ref, parameters):
             args += ["-map", "0:a:0", "-c:a", "aac"] if ref.get("use_audio") else ["-an"]
             args += ["-movflags", "+faststart"]
         else: args += ["-vn", "-c:a", "pcm_s16le"]
-        run_process([*args, str(destination)], timeout=180)
+        try:
+            run_process([*args, str(destination)], timeout=180)
+        except RuntimeError as error:
+            # FFmpeg reports input and output errors on stderr. Only a denied
+            # output can benefit from retrying with a fresh temporary name.
+            denied = re.search(r"Error opening output\b.*:[ \t]*(Permission denied|Access is denied|拒绝访问)", str(error), re.I)
+            if not denied:
+                raise
+            label = "参考音频" if kind == "audio" else "参考视频"
+            raise DomainError(
+                500, f"无法写入{label}临时文件。请检查资料库中 temp 文件夹的写入权限，"
+                "关闭占用文件的程序，并查看安全软件是否拦截了 FFmpeg。",
+                "video_reference_write_denied",
+                details={"tool": "FFmpeg", "output": destination.suffix, "reason": denied[1]},
+            ) from error
         if clip_frames is not None:
             probe = find_binary("ffprobe")
             if not probe:

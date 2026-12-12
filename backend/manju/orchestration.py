@@ -12,7 +12,7 @@ import threading
 
 from .store import DomainError, encode, fingerprint, new_id, now
 from .camera_motion import linked_camera_motion
-from .video import PROFILE_ID as H3_PROFILE
+from .video import PROFILE_ID as H3_PROFILE, with_video_defaults
 from .video_enhance import PROFILES as ENHANCEMENT_PROFILES
 from .watermark import PROFILE_ID as WATERMARK_PROFILE
 
@@ -250,6 +250,8 @@ class OrchestrationService:
                             raise DomainError(422, '所选工作流不支持蒙版。', 'generation_mask_unsupported')
                         spec['workflow_snapshot'] = workflow
                         spec['workflow_signature'] = fingerprint(workflow)
+                        if request.get('h3_guides') and workflow.get('h3_guides_ready') is False:
+                            raise DomainError(422, 'ComfyUI 缺少 H3 定帧引导节点。', 'video_guide_unavailable')
                         if request.get('workflow_id') == 'builtin-latentsync15-local':
                             spec['label'] = '口型同步'
                     elif hasattr(handler, 'validate_plan'):
@@ -281,6 +283,8 @@ class OrchestrationService:
             return {'project_id': project_id, 'revision': canvas['revision'], 'scope': payload.get('scope', 'all'), 'force': payload.get('force', False), 'nodes': [specs[i] for i in ordered], 'errors': errors, 'warnings': warnings, 'valid': not errors}
 
     def _signature(self, spec, request):
+        if spec['kind'] == 'video' and request.get('workflow_id') == H3_PROFILE and 'workflow_snapshot' in spec:
+            request = with_video_defaults(request, spec['workflow_snapshot'])
         canonical = self.generations._validate_request(request) if self.handlers[spec['kind']] is self.generations else request
         if spec['kind'] == 'video' and canonical.get('camera_motion') is None and 'camera_motion' in canonical:
             canonical = {key: value for key, value in canonical.items() if key != 'camera_motion'}

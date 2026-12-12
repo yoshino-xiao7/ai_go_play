@@ -14,7 +14,7 @@
 - **三套档位分开建设，绝不混用措辞：**
   - **3DCG 档：** 角色造型/材质遵循 FF7RE CG，面部动画保持同一雕塑模型，光影采用 MJ 式美术设计（方向主光、柔和明暗过渡、受控皮下散射与细微皮肤表面）。
   - **三渲二档：** 角色造型和材质保持游戏内无 UI 实机 3D 模型质感，面部采用 SDF 平滑二分卡通色阶（clean 2-tone cel-shaded facial ramp），皮肤为纯净无毛孔哑光卡通表面，头发为三维几何发束配条带状天使环高光，服饰结合风格化 PBR（锐利金属切面、干脆皮革反光、立体建模衣褶）与极细本色描线、硬边轮廓光。三渲二档不写入 FF7RE、皮下散射或写实皮肤纹理词条。
-  - **真人电影档：** 角色与环境采用 35mm/65mm 院线实拍光学摄影语言，皮肤锁定自然哑光微绒漫反射（natural matte skin finish with zero oily sheen）、年轻平滑饱满的鼻唇沟与面颊过渡（youthful supple cheek volume, completely smooth and flat nasolabial transition with zero nasolabial folds or marionette lines），影调锁定重度去饱和低对比度电影调色、宽动态范围对数高光滚降与柔和灰阶暗部（heavily desaturated low-saturation cinema color grade, smooth logarithmic highlight roll-off, soft low-contrast diffused lighting, lifted milky shadows），表演锁定中下脸平滑松弛、眼部与呼吸多拍演进的内敛银幕演技（严禁在最终提示词正文写入 `FACS` 或 `AU1/AU7` 等代码缩写）。真人档不混入 CG、cel-shaded 或动画模型词条。
+  - **真人电影档：** 角色与环境采用 35mm/65mm 院线实拍光学摄影语言，皮肤锁定自然哑光微绒漫反射（natural matte skin finish with dry, evenly diffused reflectance）、年轻平滑饱满的鼻唇沟与面颊过渡（youthful supple cheek volume, a soft even transition from the nose to the mouth corners），影调锁定重度去饱和低对比度电影调色、宽动态范围对数高光滚降与柔和灰阶暗部（heavily desaturated low-saturation cinema color grade, smooth logarithmic highlight roll-off, soft low-contrast diffused lighting, lifted milky shadows），表演锁定中下脸平滑松弛、眼部与呼吸多拍演进的内敛银幕演技（严禁在最终提示词正文写入 `FACS` 或 `AU1/AU7` 等代码缩写）。真人档不混入 CG、cel-shaded 或动画模型词条。
 - 下列约束都必须在内部有处理结果；画面看不见的项标记不适用，不为了凑项给光头加头发、给硬甲加飘动。正文只写本镜可见且能影响结果的约束。
 - 每个角色可辨识镜头维持同一设计；可辨口型的说话、微笑、哭泣、强情绪和脸部近景补面部平滑度与肤质锚，彩色光照脸补底色与受光的区别，转身/急停补衣发响应，接触/打斗补发力与接触，反打/换景补实际光源和材质承接。不是逐镜粘完整长模板。
 - 不出现相互抵消的媒介目标。检查 photorealistic、live-action、real actor、documentary、shot on film 等在上下文里是否要求实拍角色；若是，改写成“可信的三维材质/虚拟摄影”。三渲二档同时排除 flat 2D illustration、splash art 等平面立绘措辞。用户明确要真人或混合媒介时才切换目标。
@@ -152,12 +152,12 @@ MJ 指 Midjourney 的光影审美参考，不是统一的灯光配方。有指�
 ### 1. 杜绝 AI 深法令纹与沟壑雕刻感（Youthful Uncreased Mid-Face & Minimal Jaw Drop）
 - **问题根源：** AI 视频模型在生成真人说话、哭泣、悲伤或情绪宣泄时，极易过度激活颧大肌与上唇鼻翼提肌，在鼻翼两侧至嘴角刻出刀割般深陷的黑线（deep nasolabial creases / marionette lines），导致人物瞬间显老十岁、AI 雕刻感极重。
 - **全局与逐镜硬约束：**
-  1. 在 `subject_definitions` 与 `detailed_description` 全局开头同时写入：**`youthful smooth uncreased cheeks, completely flat and seamless nasolabial transition beside the nose and mouth, zero nasolabial folds, zero marionette lines, and zero forehead creases`**；
-  2. **说话与情绪爆发镜头的动态保护：** 在每一个开口说话、哽咽或哭泣的镜头内，必须就地加入反向锁定：**`keeping his/her mid-face, mouth corners, and nasolabial zone completely smooth and uncreased with minimal jaw opening`**——要求演员以极小下颌开合度与松弛的嘴角吐字，绝不向两侧拉扯苹果肌或挤压鼻翼沟壑。
+  1. 在 `subject_definitions` 与 `detailed_description` 全局开头同时写入：**`youthful smooth cheeks with full supple volume, a soft even transition from the nose to the mouth corners, and a smooth relaxed forehead`**；
+  2. **说话与情绪爆发镜头的动态保护：** 在每一个开口说话、哽咽或哭泣的镜头内，必须就地加入正向状态锁定：**`speaking with minimal jaw opening while his/her cheeks, mouth corners and mid-face stay relaxed, soft and smooth`**——要求演员以极小下颌开合度与松弛的嘴角吐字，绝不向两侧拉扯苹果肌或挤压鼻翼沟壑。
 
-### 2. 杜绝油腻反光与塑料蜡像感（Natural Matte Skin Finish & Zero Oily Specular Glare）
+### 2. 杜绝油腻反光与塑料蜡像感（Natural Matte Skin Finish & Soft Diffused Reflectance）
 - **问题根源：** AI 常把“写实皮肤高光”误解为满脸涂油、出汗反光或塑料假人模特般的镜面高光（oily sheen / sweaty specular highlights / waxy plastic skin）。
-- **硬性约束：** 锁定**自然哑光微绒电影肤质（natural matte skin finish, soft diffused epidermal reflectance, subtle organic micro-texture, zero oily sheen or plastic specular glare）**。即使角色落泪，也仅表现为**单道清澈狭窄的湿润泪痕（a thin glistening tear trail）**，全脸其余皮肤仍保持清爽哑光。
+- **硬性约束：** 锁定**自然哑光微绒电影肤质（natural matte skin finish, soft diffused epidermal reflectance, subtle organic micro-texture, dry evenly diffused highlights）**。即使角色落泪，也仅表现为**单道清澈狭窄的湿润泪痕（a thin glistening tear trail）**，全脸其余皮肤仍保持清爽哑光。
 
 ### 3. 杜绝高对比度与高饱和度：高危暖色/红色物体的去饱和降维锁（Heavily Desaturated Grade & Muted Color Modifiers）
 - **问题根源：** 当场景或服装中存在暖黄街灯（`warm-amber`）、红电话亭（`red telephone booth`）、红围巾（`burgundy-red`）等鲜艳元素时，仅写一句 `restrained saturation` 不足以阻止 AI 将画面渲染成高饱和度、高对比度的数码 HDR 滤镜感（肤色泛橘红、暗部死黑）。
@@ -207,7 +207,7 @@ MJ 指 Midjourney 的光影审美参考，不是统一的灯光配方。有指�
 ### 3. 真人电影档首镜与局部锚（用户说“真人 / 实拍 / 真人电影质感”时使用）
 在真人电影档首镜使用下面的结构并结合实际人物、环境和主光裁剪（不混入 3DCG、三渲二词条，且不出现 `FACS AU` 缩写）：
 
-`Shot on 35mm Kodak Vision3 film with an ARRI Alexa 65 camera and Cooke S4 prime lenses, adopting a heavily desaturated, low-saturation cinema color grade, muted slate-grey and pale dusty-amber tones, soft low-contrast diffused lighting, smooth logarithmic highlight roll-off, lifted milky shadows, and fine organic 35mm film grain. Both actors maintain a natural matte skin finish with zero oily sheen or plastic glare, youthful supple cheek volume, and a completely smooth, flat nasolabial transition beside the nose and mouth with zero nasolabial folds, zero marionette lines, and zero forehead creases even during crying and speech.`
+`Shot on 35mm Kodak Vision3 film with an ARRI Alexa 65 camera and Cooke S4 prime lenses, adopting a heavily desaturated, low-saturation cinema color grade, muted slate-grey and pale dusty-amber tones, soft low-contrast diffused lighting, smooth logarithmic highlight roll-off, lifted milky shadows, and fine organic 35mm film grain. Both actors maintain a natural matte skin finish with dry, evenly diffused reflectance, youthful supple cheek volume, a soft even transition from the nose to the mouth corners, and a smooth relaxed forehead, even during crying and speech.`
 
 真人电影档微表情、边说边落泪与面部特写局部锚示例：
 

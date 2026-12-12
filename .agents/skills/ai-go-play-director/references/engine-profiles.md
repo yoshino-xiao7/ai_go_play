@@ -37,12 +37,20 @@
 - 官方完整系统由三部分组成：负责理解和补全输入的 H3-Context-IR、生成用的 H3-Base、2K 重生成。**开源可本地部署的只有 H3-Base**；Context-IR 是托管服务，官方称它“对最终输出质量至关重要”，并建议没有它时按官方提示词指南自己完成这一步。也就是说，在本地用 H3 时，提示词就是 Context-IR 的替代品：写得不完整的地方，没有系统帮你补。
 - 提示词必须按官方技能的字段和顺序写：基础模式是 `integrated_multimodal_description`、`overall_soundscape`、`non_diegetic_music`；参考模式有六段，其中 `retention_analysis` 写明每份参考保留什么、迁移什么。
 - FL2VA 一般更适合单个连续镜头；只有明确需要时才在首尾帧之间安排多个镜头（官方）。
-- 本项目画布提供 Director、Turbo 工作流和 Turbo LoRA 预设。常用正式试镜为 Turbo 8 步、1344 × 768 全参考。2026-12-05 核对本地已成功任务，其工作流为 `builtin-h3-local`、`engine=turbo`、`video_mode=reference`。以当前画布的选项和已提交任务的实际参数为准。
+- 本项目画布提供原生、Director、Turbo 工作流和 Turbo LoRA 预设。2026-12-05 核对本地已成功任务，多数为 `builtin-h3-local`、`engine=turbo`、`video_mode=reference`、1344 × 768。Turbo 是社区 8 步蒸馏 LoRA，用遵从度换速度：多人互动、连续接触、复杂调度等复杂镜头先用原生 20 步、较低分辨率（如 864 × 480）验证提示词，确认能演出来再按需换 Turbo 或提高分辨率。以当前画布的选项和已提交任务的实际参数为准。
 
 **在本项目里怎么用**
 - 空间要求高的镜头先用生图模型做出并验收正式首帧。按用户选择与能力使用 I2VA、FL2VA 或全参考的开镜引导。
 - Ref2VA 将开镜构图放在 `[Shot 1]`，角色外观逐个绑定到主体。Turbo 走全参考，本地支持定帧引导时可把正式首帧固定到第 0 帧。出片后检查姿态、构图和边缘人物是否承接。
 - 一次生成里的多个 `[Shot N]` 只用于同一机位或同一背景墙的镜头。
+
+**本地写 H3 提示词的项目补充**（官方格式以 `ai-go-play-h3-official` 原文为准，这里只补本地运行条件带来的写法要求）
+- **只写想看到的状态。** 本地以 CFG 1 运行，没有负面提示词通道，提示词里出现的名词都是正向信号。不用 `zero X`、`no X`、`never X`、`do not X`、`STRICTLY`、全大写强调排除物体、瑕疵或事件，也不列“不该出现”的道具和人物；写 `the schoolyard below is empty and quiet`，不写 `zero police cars, zero ambulance`。
+- **位置用画面语言。** 景别、画面区域（lower third、left edge）和主体间相对关系可读；百分比、像素和坐标模型执行不了。
+- **字数给动作。** 全参考 `detailed_description` 按官方 350–500 词。参考图已承担外观，`subject_definitions` 每项一两句写身份和用途，`retention_analysis` 不复述整张图；正文按时间写动作过程、接触、镜头运动和声音。
+- **任务类型只用官方值。** `summary` 前缀只从 `keyframe completion`、`reference generation`、`video editing`、`video continuation`、`audio reuse`、`audio reference` 中组合；全参考里把图作首帧时写 `<Picture N> is the first frame of [Shot 1]`，前缀用 `keyframe completion`，不自造 `first frame only` 等标签。
+- **复杂镜头拆小、锁两端。** 一次生成只承担一个主要动作节拍；复杂动作拆成多个 4–6 秒片段。起止姿势用 Seedream 出关键帧，走首尾帧，或用定帧引导锁定中间关键点。
+- **画布自动补的参考用途。** 参考卡设置了用途（身份、构图、动作、音色、运镜）时，画布提交前会把对应英文说明插入 `subject_definitions` 末尾；提示词里不必重复，也不要再手写同类禁止句。
 
 ## 即梦 Seedance 2.0 / 2.0 Fast / 2.0 Mini
 

@@ -1,5 +1,8 @@
 import io
 import json
+from pathlib import Path
+import sys
+import tempfile
 from PIL import Image
 import pytest
 from manju.generation import GenerationService
@@ -27,6 +30,20 @@ def test_duplicate_aliases_resolve_to_single_physical_reference(client,video_ser
     assert job['mapped_graph']['sample']['inputs']['sampler_name']=='res_multistep'
     assert job['mapped_graph']['condition']['inputs']['ref_image_size']=='max'
     assert job['mapped_graph']['input_image_1_size']['inputs']['largest_size']==1024
+
+
+def test_null_clip_start_uses_the_beginning_but_rejects_boolean(client, video_service, av_bytes):
+    pid = project(client)["id"]
+    version = upload(client, av_bytes[1], "voice.wav")["current_version_id"]
+    ref = {"version_id": version, "purpose": "voice", "clip_start": None, "clip_end": None}
+    payload = request(pid, video_mode="reference", references=[ref])
+    result = client.post("/api/generations", json=payload)
+    assert result.status_code == 202, result.text
+    selected = result.json()["request"]["references"][0]
+    assert selected["clip_start"] == 0 and selected["clip_end"] == pytest.approx(3, abs=.05)
+    ref["clip_start"] = False
+    invalid = client.post("/api/generations", json=payload)
+    assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "video_reference_clip"
 
 
 @pytest.mark.parametrize('use_audio,slot',[(False,1),(True,2)])
@@ -65,6 +82,72 @@ def test_clip_processing_removes_unwanted_sound_and_preserves_requested_interval
     assert abs(float(meta['format']['duration'])-2.2)<.1
     output=prepare_reference(source,tmp_path/'sound',{**ref,'use_audio':True},{})
     assert has_audio(output)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_audio_output_denied_retries_only_local_conversion(client, video_service, av_bytes, monkeypatch, persistent):
+    service, peer = video_service
+    pid = project(client)["id"]
+    version = upload(client, av_bytes[1], "voice.wav")["current_version_id"]
+    result = client.post("/api/generations", json=request(
+        pid, video_mode="reference", references=[{"version_id": version, "purpose": "voice"}],
+    ))
+    assert result.status_code == 202, result.text
+    attempts = []
+
+    def convert(args, **kwargs):
+        destination = Path(args[-1])
+        attempts.append(destination)
+        if persistent or len(attempts) == 1:
+            destination.write_bytes(b"partial")
+            raise RuntimeError(
+                f"[out#0/wav @ 000001] Error opening output {destination}: Permission denied\r\n"
+                f"Error opening output file {destination}.\r\nError opening output files: Permission denied\r\n"
+            )
+        return run_process(args, **kwargs)
+
+    monkeypatch.setattr("manju.video_inputs.run_process", convert)
+    service.tick()
+    job = service.get(result.json()["id"])
+    assert len(attempts) == 2 and attempts[0] != attempts[1]
+    assert all(p.parent == service.store.root / "temp" and p.suffix == ".wav" and not p.exists() for p in attempts)
+    assert Path(service.store.version(version)["path"]).read_bytes() == av_bytes[1]
+    if persistent:
+        assert job["status"] == "failed" and job["error"]["code"] == "video_reference_write_denied"
+        assert all(word in job["message"] for word in ("参考音频", "temp", "写入权限", "占用", "安全软件", "FFmpeg"))
+        assert "video-ref-" not in str(job["error"]) and "video-ref-" not in str(job["logs"])
+        assert not peer.uploads and not peer.submissions
+    else:
+        assert job["status"] == "queued", job
+        assert len(peer.uploads) == len(peer.submissions) == 1
+        assert peer.uploads[0]["content"].startswith(b"RIFF")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows denies FFmpeg access to an open delete-on-close file")
+def test_locked_video_output_reports_permission_error_with_real_ffmpeg(tmp_path, av_bytes):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(av_bytes[0])
+    with tempfile.NamedTemporaryFile(dir=tmp_path, suffix=".mp4") as locked:
+        with pytest.raises(DomainError) as caught:
+            prepare_reference(source, Path(locked.name), {"media_type": "video"}, {})
+    assert caught.value.detail["code"] == "video_reference_write_denied"
+    assert "参考视频" in str(caught.value) and str(tmp_path) not in str(caught.value.detail)
+
+
+@pytest.mark.parametrize("message", [
+    "Error opening input file voice.wav.\nError opening input files: Permission denied",
+    "Error opening output files: No space left on device",
+    "Invalid data found when processing input",
+])
+def test_unrelated_ffmpeg_errors_are_preserved(tmp_path, monkeypatch, message):
+    def fail(*args, **kwargs):
+        raise RuntimeError(message)
+
+    monkeypatch.setattr("manju.video_inputs.find_binary", lambda name: name)
+    monkeypatch.setattr("manju.video_inputs.run_process", fail)
+    with pytest.raises(RuntimeError) as caught:
+        prepare_reference(tmp_path / "voice.wav", tmp_path / "copy.wav", {"media_type": "audio"}, {})
+    assert str(caught.value) == message
 
 
 @pytest.mark.parametrize('change',[{'crop':{'x':.8,'y':0,'width':.5,'height':1}}, {'clip_start':-1}, {'use_audio':'yes'}, {'fit':'stretch'}, {'purpose':'unknown'}])
