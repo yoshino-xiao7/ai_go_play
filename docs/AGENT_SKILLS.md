@@ -1,6 +1,6 @@
 # 使用 ai-go-play 创作技能集
 
-技能是给 Agent 读取和执行的制作方法。完整工程在 `.agents/skills/` 提供八个独立入口。三个上游来源包分别封存原文和参考素材，五个项目技能直接附带参考文档。
+技能是给 Agent 读取和执行的制作方法。完整工程在 `.agents/skills/` 提供九个独立入口。五个项目技能附带参考文档，三个上游来源包封存原文和参考素材，HappyWan 技能保留单文件原文。
 
 ## 在项目中调用
 
@@ -16,6 +16,7 @@
 | `ai-go-play-seedance-anime` | `$ai-go-play-seedance-anime 为这一镜写日式二维动画提示词，离线校验并写入即梦动画提示词卡。` |
 | `seedream-5-5-anime-director` | `$seedream-5-5-anime-director 整理这场戏的两张首帧参考，把提示词与参考图用途写入生图导演卡。` |
 | `director-assistant` | `$director-assistant 按 3DCG / 游戏实机三渲二 / 真人电影档设计这场戏的分镜、表演与特效，并输出 H3 提示词。` |
+| `happywan-pe` | `$happywan-pe 将这段剧本改写成 HappyWan 视频提示词，标明两张参考图各自的用途，保留原对白。` |
 
 麦麦糖糖入口内保留动画制作和首帧两份原版技能，由任务选择；它们属于同一来源包，不增加项目入口数量。
 
@@ -33,7 +34,7 @@
 .\.venv\Scripts\python.exe scripts/check_agent_skills.py
 ```
 
-检查会核对八个入口、五个项目技能的参考文档、三个来源包及逐文件哈希，在隔离临时目录解封，并读取原版入口及封存文件。缺文件或校验失败会返回非零退出码。该检查验证打包与读取能力，模型出图质量和 Agent 的实际创作表现需另行审查。
+检查会核对九个入口及五个项目技能的参考文档，在隔离临时目录解封三个来源包并校验文件哈希，还会按 [skills-lock.json](../skills-lock.json) 核对 HappyWan 的来源和两项校验值。缺文件或校验失败会返回非零退出码。该检查验证打包与读取能力，模型出图质量和 Agent 的实际创作表现需另行审查。
 
 手动打开原版时也从项目根目录运行，例如：
 
@@ -47,10 +48,10 @@
 
 ## 在其他工作目录使用
 
-按所用 Agent 的安装方式安装八个完整技能目录。Codex 用户可让安装技能处理当前工程，例如：
+按所用 Agent 的安装方式安装九个完整技能目录。Codex 用户可以将下面的请求交给安装技能。
 
 ```text
-用 $skill-installer 将当前工程 .agents/skills/ 下八个技能完整安装为用户技能，保留所有 sources、scripts、references 和许可说明。
+用 $skill-installer 将当前工程 .agents/skills/ 下九个项目技能完整安装为用户技能，保留所有 sources、scripts、references 和许可说明。
 ```
 
 不要只复制入口 `SKILL.md`。三个来源包的 `sources/upstream.zip`、`sources/manifest.json`、`scripts/source.py` 和 `NOTICE.md` 都属于安装内容。独立安装仍使用自己的 Python 3.12+，不能依赖原作者机器的目录或当前会话的辅助脚本。
@@ -65,4 +66,6 @@ H3 官方与增强技能负责提示词。没有参考图时可以按文字模�
 
 麦麦糖糖来源包包含两份完整技能、核心参考、样张和基础角色图；扩展设计与服装图库、音频、权重及部分仓库级补充文件留在固定上游版本。实际缺少的可选素材按 `sources/manifest.json` 的上游地址查阅，不能当作已加载输入。原角色可以作参考，当前用户决定故事出演角色和风格。
 
-各包 `NOTICE.md` 与 `sources/manifest.json` 记录来源、版本、许可和收录范围。项目源码的 MIT 许可不替代上游各自条款。
+[happywan-pe](../.agents/skills/happywan-pe/SKILL.md) 来自 [HappyWan](https://www.happywan.cn/)，可按文字、分镜或多种参考素材编写视频提示词。该技能仅含 `SKILL.md`，可直接读取。安装文件未附单独的许可证，项目保留了原始安装记录，再分发许可尚未核实。
+
+三个封存包的 `NOTICE.md` 与 `sources/manifest.json` 记录来源、版本、许可和收录范围。项目源码的 MIT 许可不替代上游各自条款。

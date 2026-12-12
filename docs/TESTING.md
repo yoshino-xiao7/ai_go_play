@@ -39,7 +39,9 @@ CI quality 在 Windows、Python 3.12、Node 22 上执行，准备 FFmpeg，不�
 
 发布验收使用 GitHub Windows CI。PR 和 main 的质量检查会从候选 ZIP 解压并启动工作台，核对哈希、首次安装状态、Web 页面与退出。未覆盖范围逐版写入发布说明。详见[发布手册](RELEASING.md)。
 
-创作技能检查离线核对八个入口、项目技能参考文档、来源包、逐文件哈希与原文解封。在 Git 工作区，只有 `skills-lock.json` 登记且目录内全部文件均未被 Git 跟踪的额外技能才视为本机安装。`tests/test_agent_skills.py` 按打包器的 Git 文件清单复制独立目录，检查新用户读取和缺包错误。打包器要求项目技能文件全部被 Git 收录，Windows 候选 ZIP 解压后再次使用包内 Python 检查。解压目录仍严格检查八个入口。这些检查不覆盖 Agent 创作质量或 GPU 生成，调用方式见 [使用手册](AGENT_SKILLS.md)。
+创作技能检查离线核对九个入口、项目技能参考文档、来源包、逐文件哈希与原文解封。`happywan-pe` 只保留上游 `SKILL.md`，检查时按根目录 `skills-lock.json` 核对来源、`computedHash` 和 `wellKnownDigest`。在 Git 工作区，只有锁文件登记且目录内全部文件均未被 Git 跟踪的额外技能才视为本机安装。
+
+`tests/test_agent_skills.py` 按打包器的 Git 文件清单复制独立目录，检查新用户读取和缺包错误。打包器要求项目技能文件与锁文件全部被 Git 收录，Windows 候选 ZIP 解压后再次使用包内 Python 检查。解压目录只允许这九个入口。这些检查不覆盖 Agent 创作质量或 GPU 生成，调用方式见 [使用手册](AGENT_SKILLS.md)。
 
 剪辑回归使用真实 FFmpeg。运行 `python -m pytest -q tests/test_timeline.py tests/test_production.py` 可逐帧验证交替色块的切点，检查单帧片段、音轨、字幕和导出时长。存储回归见 `tests/test_library.py`，其中迁移失败用例会重启服务，检查维护期间的写入限制、继续与取消操作，以及原件能否读取。
 

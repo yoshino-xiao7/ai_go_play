@@ -41,13 +41,14 @@ def distribution(tmp_path_factory):
     if (ROOT / ".git").exists():
         # Match package_release.py: a fresh distribution contains the indexed
         # files, including any unexpected tracked skill, but no local installs.
-        files = subprocess.check_output(["git", "ls-files", "-z", "--", ".agents/skills"], cwd=ROOT)
+        files = subprocess.check_output(["git", "ls-files", "-z", "--", ".agents/skills", "skills-lock.json"], cwd=ROOT)
         for name in files.decode("utf-8").split("\0"):
             if name:
                 (target / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, target / name)
     else:
         shutil.copytree(SOURCE_SKILLS, packages, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        shutil.copyfile(ROOT / "skills-lock.json", target / "skills-lock.json")
     (target / "scripts").mkdir()
     shutil.copyfile(ROOT / "scripts/check_agent_skills.py", target / "scripts/check_agent_skills.py")
     checker = runpy.run_path(str(target / "scripts/check_agent_skills.py"), run_name="_test_skill_checker")
@@ -93,8 +94,13 @@ def test_fresh_distribution_checks_with_stdlib_only_and_network_forbidden(distri
     assert report["offline_source_check"] == "passed"
     assert {skill["name"] for skill in report["skills"]} == {
         "ai-go-play-canvas", "ai-go-play-director", "ai-go-play-seedance-anime", "seedream-5-5-anime-director",
-        "director-assistant", *SOURCE_NAMES,
+        "director-assistant", "happywan-pe", *SOURCE_NAMES,
     }
+    happywan = next(skill for skill in report["skills"] if skill["name"] == "happywan-pe")
+    assert happywan["package_files"] == 1
+    assert happywan["source_url"] == "https://www.happywan.cn/"
+    lock = json.loads((root / "skills-lock.json").read_bytes())
+    assert happywan["well_known_digest"] == lock["skills"]["happywan-pe"]["wellKnownDigest"]
     local = {skill["name"]: skill for skill in report["skills"] if "local_references" in skill}
     assert local["ai-go-play-director"]["local_references"] == 9
     assert local["ai-go-play-seedance-anime"]["local_references"] == 7
@@ -148,7 +154,7 @@ def test_unexpected_extra_entrypoint_is_rejected(distribution):
     entry = extra / "SKILL.md"
     entry.write_text("---\nname: old-merged-skill\n---\n", encoding="utf-8")
     try:
-        with pytest.raises(ValueError, match="Expected exactly eight project skill entrypoints"):
+        with pytest.raises(ValueError, match="Expected exactly 9 project skill entrypoints"):
             distribution[1]["check"](distribution[0])
     finally:
         entry.unlink()
@@ -163,19 +169,60 @@ def test_only_untracked_local_installs_are_outside_the_distribution(distribution
     extra.mkdir()
     (extra / "SKILL.md").write_text("Local dependency", encoding="utf-8")
     lock = root / "skills-lock.json"
-    lock.write_text(json.dumps({"skills": {"local-install": {"source": "local"}}}), encoding="utf-8")
+    original = (source / "skills-lock.json").read_bytes()
+    manifest = json.loads(original)
+    manifest["skills"]["local-install"] = {"source": "local"}
+    lock.write_text(json.dumps(manifest), encoding="utf-8")
     # An extracted package must still reject every unexpected entry.
     with pytest.raises(ValueError, match="extra="):
         checker["check"](root)
     subprocess.run(["git", "init", "-q", "-b", "codex/skill-check"], cwd=root, check=True)
     assert len(checker["check"](root)) == len(checker["SKILLS"])
-    lock.rename(root / "uninstalled.json")
+    lock.write_bytes(original)
     with pytest.raises(ValueError, match="extra="):
         checker["check"](root)
-    (root / "uninstalled.json").rename(lock)
+    lock.write_text(json.dumps(manifest), encoding="utf-8")
     subprocess.run(["git", "add", "--", ".agents/skills/local-install"], cwd=root, check=True)
     with pytest.raises(ValueError, match="extra="):
         checker["check"](root)
+
+
+def test_locked_skill_rejects_modified_content(distribution):
+    entry = package_at(distribution, "happywan-pe") / "SKILL.md"
+    original = entry.read_bytes()
+    try:
+        entry.write_bytes(original + b"edited\n")
+        with pytest.raises(ValueError, match="happywan-pe: SKILL.md checksum mismatch"):
+            distribution[1]["check"](distribution[0])
+    finally:
+        entry.write_bytes(original)
+
+
+def test_distribution_requires_skill_lock(distribution):
+    root, checker = distribution
+    lock = root / "skills-lock.json"
+    hidden = lock.with_suffix(".unavailable")
+    lock.rename(hidden)
+    try:
+        with pytest.raises(ValueError, match="missing required file skills-lock.json"):
+            checker["check"](root)
+    finally:
+        hidden.rename(lock)
+
+
+@pytest.mark.parametrize("field", ["sourceUrl", "computedHash", "wellKnownDigest"])
+def test_locked_skill_rejects_invalid_source_or_hash(distribution, field):
+    root, checker = distribution
+    lock = root / "skills-lock.json"
+    original = lock.read_bytes()
+    manifest = json.loads(original)
+    manifest["skills"]["happywan-pe"][field] = "wrong"
+    try:
+        lock.write_text(json.dumps(manifest), encoding="utf-8")
+        with pytest.raises(ValueError, match="happywan-pe: .*skills-lock.json"):
+            checker["check"](root)
+    finally:
+        lock.write_bytes(original)
 
 
 def test_declared_skill_name_must_match_its_directory(distribution):
@@ -212,6 +259,7 @@ def test_release_tracked_guard_rejects_an_uncommitted_archive(distribution):
         path.relative_to(root).as_posix() for path in (root / ".agents/skills").rglob("*")
         if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
     }
+    tracked.add("skills-lock.json")
     omitted = ".agents/skills/ai-go-play-h3-official/sources/upstream.zip"
     assert omitted in tracked
     tracked.remove(omitted)

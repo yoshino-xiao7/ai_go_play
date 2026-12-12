@@ -14,6 +14,9 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# These upstream installations contain only SKILL.md. Adding project metadata
+# inside the directory would change the installer checksum.
+LOCKED_SKILLS = {'happywan-pe': 'https://www.happywan.cn/'}
 SKILLS = (
     'ai-go-play-canvas',
     'ai-go-play-h3-official',
@@ -23,6 +26,7 @@ SKILLS = (
     'ai-go-play-seedance-anime',
     'seedream-5-5-anime-director',
     'director-assistant',
+    *LOCKED_SKILLS,
 )
 ORIGINAL_ENTRIES = {
     'ai-go-play-h3-official': ('skills/h3-prompt-writing/SKILL.md',),
@@ -176,14 +180,26 @@ def _source_collection(package):
     }
 
 
-def _local_installations(root, tracked):
+def _locked_skill(package, entry):
+    """Verify the original single-file install against both skills-lock v2 hashes."""
+    url = LOCKED_SKILLS[package.name]
+    source = urlsplit(url).hostname.removeprefix('www.')
+    if (not isinstance(entry, dict) or entry.get('sourceType') != 'well-known'
+            or entry.get('sourceUrl') != url or entry.get('source') != source):
+        raise ValueError('Missing or unexpected source in skills-lock.json')
+    data = (package / 'SKILL.md').read_bytes()
+    # The well-known digest uses NUL-delimited paths and contents. The v2
+    # folder hash instead prefixes each file's contents with its byte count.
+    digest = 'sha256:' + hashlib.sha256(b'SKILL.md\0' + data + b'\0').hexdigest()
+    folder = hashlib.sha256(b'SKILL.md\0' + str(len(data)).encode('ascii') + b'\0' + data).hexdigest()
+    if entry.get('wellKnownDigest') != digest or entry.get('computedHash') != folder:
+        raise ValueError('SKILL.md checksum mismatch with skills-lock.json')
+    return {'source_url': url, 'well_known_digest': digest}
+
+
+def _local_installations(root, tracked, installed):
     """Separate package-manager installs from the Git sources used by the packager."""
-    lock = root / 'skills-lock.json'
-    if not (root / '.git').exists() or not lock.is_file():
-        return set()
-    manifest = json.loads(lock.read_text(encoding='utf-8-sig'))
-    installed = manifest.get('skills') if isinstance(manifest, dict) else None
-    if not isinstance(installed, dict):
+    if not (root / '.git').exists() or not installed:
         return set()
     if tracked is None:
         files = subprocess.check_output(['git', 'ls-files', '-z', '--', '.agents/skills'], cwd=root)
@@ -202,14 +218,22 @@ def check(root=ROOT, tracked=None):
     root = Path(root).resolve()
     directory = root / '.agents/skills'
     tracked = {str(name).replace('\\', '/') for name in tracked} if tracked is not None else None
+    lock = _required_file(root, 'skills-lock.json')
+    if tracked is not None and 'skills-lock.json' not in tracked:
+        raise ValueError('Skill files are not committed: skills-lock.json')
+    manifest = json.loads(lock.read_text(encoding='utf-8-sig'))
+    if (not isinstance(manifest, dict) or manifest.get('version') != 2
+            or not isinstance(manifest.get('skills'), dict)):
+        raise ValueError('Expected skills-lock.json version 2 with a skills object')
+    installed = manifest['skills']
     discovered = {path.relative_to(directory).as_posix() for path in directory.rglob('SKILL.md')}
     expected = {name + '/SKILL.md' for name in SKILLS}
     if discovered - expected:
-        discovered -= {name + '/SKILL.md' for name in _local_installations(root, tracked)}
+        discovered -= {name + '/SKILL.md' for name in _local_installations(root, tracked, installed)}
     if discovered != expected:
         missing = sorted(expected - discovered)
         extra = sorted(discovered - expected)
-        raise ValueError(f'Expected exactly eight project skill entrypoints; missing={missing}, extra={extra}')
+        raise ValueError(f'Expected exactly {len(SKILLS)} project skill entrypoints; missing={missing}, extra={extra}')
     summaries = []
     for name in SKILLS:
         package = directory / name
@@ -222,9 +246,10 @@ def check(root=ROOT, tracked=None):
             description = re.search(r'^description:[ \t]*(.+?)[ \t]*$', frontmatter[1], re.M)
             if description is None or not description[1].strip('\"\' \t'):
                 raise ValueError('SKILL.md requires a non-empty discovery description')
-            interface = _required_file(package, 'agents/openai.yaml').read_text(encoding='utf-8-sig')
-            if not interface.strip():
-                raise ValueError('agents/openai.yaml is empty')
+            if name not in LOCKED_SKILLS:
+                interface = _required_file(package, 'agents/openai.yaml').read_text(encoding='utf-8-sig')
+                if not interface.strip():
+                    raise ValueError('agents/openai.yaml is empty')
             shipped = [file for file in package.rglob('*') if file.is_file()
                        and '__pycache__' not in file.parts and file.suffix != '.pyc']
             if tracked is not None:
@@ -233,7 +258,11 @@ def check(root=ROOT, tracked=None):
                 if untracked:
                     raise ValueError('Skill files are not committed: ' + ', '.join(untracked))
             summary = {'name': name, 'package_files': len(shipped)}
-            if name in LOCAL_REFERENCES:
+            if name in LOCKED_SKILLS:
+                if len(shipped) != 1:
+                    raise ValueError('Expected only the original SKILL.md in the locked skill directory')
+                summary.update(_locked_skill(package, installed.get(name)))
+            elif name in LOCAL_REFERENCES:
                 references = LOCAL_REFERENCES[name]
                 for reference in references:
                     if not _required_file(package, reference).read_text(encoding='utf-8-sig').strip():

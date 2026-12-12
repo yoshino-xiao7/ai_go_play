@@ -110,9 +110,15 @@ def test_version_preparation_still_requires_release_notes(candidate):
 def repository(candidate):
     for name in packager.REQUIRED:
         write(candidate, name, 'fixture startup source\n')
+    shutil.copyfile(SCRIPTS.parent / 'skills-lock.json', candidate / 'skills-lock.json')
     # Small valid collections keep packaging tests independent of production assets.
     for name in skills.SKILLS:
         base = f'.agents/skills/{name}'
+        if name in skills.LOCKED_SKILLS:
+            # The locked entry must match its original bytes, including line endings.
+            (candidate / base).mkdir(parents=True)
+            shutil.copyfile(SCRIPTS.parent / base / 'SKILL.md', candidate / base / 'SKILL.md')
+            continue
         write(candidate, f'{base}/SKILL.md', f'---\nname: {name}\ndescription: Packaging fixture\n---\n# Fixture\n')
         write(candidate, f'{base}/agents/openai.yaml', 'interface:\n  display_name: Fixture\n')
         if name in skills.LOCAL_REFERENCES:
@@ -154,6 +160,7 @@ def test_package_contains_only_source_and_build_with_valid_hash(repository):
         names = archive.namelist()
         assert 'ai-go-play-1.2.3/frontend/dist/index.html' in names
         assert 'ai-go-play-1.2.3/start.cmd' in names
+        assert 'ai-go-play-1.2.3/skills-lock.json' in names
         assert all(f'ai-go-play-1.2.3/.agents/skills/{name}/SKILL.md' in names for name in skills.SKILLS)
         assert 'ai-go-play-1.2.3/.agents/skills/ai-go-play-maimai/sources/upstream.zip' in names
         assert not any('/.env' in n or '/.qa/' in n for n in names)
@@ -174,10 +181,14 @@ def test_package_rejects_missing_tracked_files_and_dirty_source(repository):
         packager.package(repository, repository / '.qa/output')
 
 
-def test_package_rejects_source_archive_missing_from_git(repository):
-    source = '.agents/skills/ai-go-play-maimai/sources/upstream.zip'
+@pytest.mark.parametrize('source', [
+    '.agents/skills/ai-go-play-maimai/sources/upstream.zip',
+    '.agents/skills/happywan-pe/SKILL.md',
+    'skills-lock.json',
+])
+def test_package_rejects_skill_files_missing_from_git(repository, source):
     git(repository, 'rm', '--cached', source)
-    git(repository, 'commit', '-m', 'fixture omits archive')
+    git(repository, 'commit', '-m', 'fixture omits skill file')
     with pytest.raises(ValueError, match='Skill files are not committed'):
         packager.package(repository, repository / '.qa/output')
 
