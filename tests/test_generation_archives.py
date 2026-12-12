@@ -34,6 +34,35 @@ def save_draft(client, project_id, draft, base_version=None):
     return response.json()
 
 
+def test_empty_subject_without_image_list_round_trips(client):
+    pid = project(client)["id"]
+    node = {"id": "empty", "type": "subject", "position": {"x": 0, "y": 0},
+            "data": {"kind": "image", "subject": {"name": "待补图"}}}
+    assert client.put(f"/api/projects/{pid}/canvas", json={"revision": 0, "nodes": [node]}).status_code == 200
+    archive = client.get(f"/api/projects/{pid}/export")
+    assert archive.status_code == 200
+    result = client.post("/api/projects/import", files={"file": ("empty.manju", archive.content)})
+    assert result.status_code == 201, result.text
+    subject = client.get(f"/api/projects/{result.json()['id']}/canvas").json()["nodes"][0]["data"]["subject"]
+    assert subject["name"] == "待补图" and subject["image_version_ids"] == []
+
+
+def test_adapter_workflows_do_not_require_manual_import(client):
+    pid = project(client)["id"]
+    workflows = [*client.app.state.generations.video_enhancement,
+                 "builtin-latentsync15-local", "builtin-h3-voice-design-local", "builtin-unknown"]
+    nodes = [{"id": str(i), "type": "media", "position": {"x": i * 500, "y": 0},
+              "data": {"kind": "audio" if "voice-design" in workflow else "video",
+                       "generation": {"workflow_id": workflow, "references": []}}}
+             for i, workflow in enumerate(workflows)]
+    saved = client.put(f"/api/projects/{pid}/canvas", json={"revision": 0, "nodes": nodes})
+    assert saved.status_code == 200, saved.text
+    archive = client.get(f"/api/projects/{pid}/export")
+    result = client.post("/api/projects/import", files={"file": ("workflows.manju", archive.content)})
+    assert result.status_code == 201, result.text
+    assert [w["workflow_id"] for w in result.json()["import_warnings"]] == ["builtin-unknown"]
+
+
 def test_h3_timed_guide_is_pinned_and_remapped_with_exact_length(client, png_bytes, tmp_path):
     pid = project(client)["id"]
     pinned = upload(client, png_bytes("blue"))["current_version_id"]

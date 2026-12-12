@@ -17,11 +17,23 @@ import threading
 import time
 import zipfile
 
+from .lipsync import PROFILE_ID as LIPSYNC_PROFILE
+from .openai_images import MODE_NAMES as OPENAI_MODES, PREFIX as OPENAI_PREFIX
 from .screenplay import encode_screenplay, get_screenplay
+from .speech import PROFILE_ID as SPEECH_PROFILE
 from .store import DomainError, Store, encode, new_id, now
+from .video import PROFILE_ID as VIDEO_PROFILE
+from .video_enhance import PROFILES as ENHANCEMENT_PROFILES
+from .voice_design import PROFILE_ID as VOICE_DESIGN_PROFILE
+from .watermark import PROFILE_ID as WATERMARK_PROFILE
 
 
 ARCHIVE_FORMAT = 1
+# Adapter-backed workflows are available independently of the SQLite workflows table.
+ADAPTER_WORKFLOWS = {
+    SPEECH_PROFILE, VIDEO_PROFILE, VOICE_DESIGN_PROFILE, LIPSYNC_PROFILE, WATERMARK_PROFILE,
+    *ENHANCEMENT_PROFILES, *(OPENAI_PREFIX + mode for mode in OPENAI_MODES),
+}
 MAX_ARCHIVE_FILES = 20_000
 MAX_ARCHIVE_BYTES = 100 * 1024**3
 MAX_MANIFEST_BYTES = 16 * 1024**2
@@ -476,7 +488,7 @@ def _commit_import_records(store, manifest: dict, staging: Path, installed: list
             settings["background_audio_version_id"] = version_map[settings["background_audio_version_id"]]
         subject = data.get("subject")
         if isinstance(subject, dict):
-            subject["image_version_ids"] = [version_map[value] for value in subject["image_version_ids"]]
+            subject["image_version_ids"] = [version_map[value] for value in subject.get("image_version_ids", [])]
             if subject.get("voice_version_id"):
                 subject["voice_version_id"] = version_map[subject["voice_version_id"]]
             subject.pop("library_id", None)
@@ -497,7 +509,7 @@ def _commit_import_records(store, manifest: dict, staging: Path, installed: list
             draft["reference_order"] = [version_map[value] for value in draft["reference_order"] if value in version_map]
         workflow_id = draft.get("workflow_id")
         draft.pop("workflow_import_warning", None)
-        if workflow_id and workflow_id not in ("builtin-indextts25-local", "builtin-h3-local", "builtin-openai-text_to_image", "builtin-openai-reference", "builtin-openai-edit") and not (has_workflows and store.conn.execute("SELECT 1 FROM workflows WHERE id=?", (workflow_id,)).fetchone()):
+        if workflow_id and workflow_id not in ADAPTER_WORKFLOWS and not (has_workflows and store.conn.execute("SELECT 1 FROM workflows WHERE id=?", (workflow_id,)).fetchone()):
             message = "原工作流未随项目包导入，请导入原工作流或明确选择其他工作流。"
             draft["workflow_import_warning"] = message
             import_warnings.append({"code": "workflow_not_imported", "node_id": node["id"], "workflow_id": workflow_id, "message": message})

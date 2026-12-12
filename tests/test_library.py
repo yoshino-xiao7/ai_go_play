@@ -281,6 +281,33 @@ def test_chinese_storage_migration_survives_restart(png_bytes, tmp_path, monkeyp
         assert restarted.get(f"/api/media/{asset['current_version_id']}").content == png_bytes()
 
 
+@pytest.mark.parametrize("action", ["resume", "cancel"])
+def test_failed_migration_can_be_recovered_after_restart(tmp_path, png_bytes, action):
+    source, target = tmp_path / "原资料库", tmp_path / "新资料库"
+    config = tmp_path / "配置.json"
+    with TestClient(create_app(source, config)) as client:
+        item = project(client)
+        asset = upload(client, png_bytes(), project_id=item["id"])
+        # A directory in place of the SQLite snapshot forces a real backup failure.
+        blocker = source / "temp" / "migration-database.sqlite"
+        blocker.mkdir()
+        assert client.post("/api/settings/storage/migrate", json={"target": str(target)}).status_code == 202
+        wait_migration(client, "failed")
+        blocker.rmdir()
+
+    with TestClient(create_app(source, config)) as restarted:
+        assert restarted.get("/api/health").json()["maintenance"] is True
+        assert restarted.get(f"/api/projects/{item['id']}").status_code == 200
+        blocked = restarted.post("/api/projects", json={"name": "迁移中"})
+        assert blocked.status_code == 423 and blocked.json()["detail"]["code"] == "storage_busy"
+        result = restarted.post(f"/api/settings/storage/migration/{action}")
+        assert result.status_code == (202 if action == "resume" else 200), result.text
+        status = wait_migration(restarted, "completed" if action == "resume" else "cancelled")
+        assert Path(status["root"]) == (target if action == "resume" else source)
+        assert restarted.get(f"/api/media/{asset['current_version_id']}").content == png_bytes()
+        assert restarted.post("/api/projects", json={"name": "恢复写入"}).status_code == 201
+
+
 def test_migration_keeps_changing_comfy_runtime_with_bootstrap(png_bytes, tmp_path, monkeypatch):
     source = tmp_path / "原资料库"
     config = source / "config.json"

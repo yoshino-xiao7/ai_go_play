@@ -13,7 +13,7 @@ import threading
 import zipfile
 
 from .media import find_binary, probe_media, run_process
-from .store import DomainError, encode, fingerprint, new_id, now
+from .store import DomainError, encode, fingerprint, new_id, now, reparent_children
 
 
 SCHEMA = """
@@ -227,7 +227,8 @@ class ProductionService:
                         self._version(shot[kind + "_version_id"], kind)
             if settings["background_audio_version_id"]:
                 self._version(settings["background_audio_version_id"], "audio")
-            removed = {n["id"] for n in canvas["nodes"] if "shot" in n.get("data", {}) and n["id"] not in {s["id"] for s in shots}}
+            shot_ids = {shot["id"] for shot in shots}
+            removed = {key: n for key, n in original.items() if "shot" in n.get("data", {}) and key not in shot_ids}
             settings_node = next((n for n in canvas["nodes"] if "production_settings" in n.get("data", {})), None)
             nodes = [n for n in canvas["nodes"] if "shot" not in n.get("data", {}) and "production_settings" not in n.get("data", {})]
             for i, shot in enumerate(shots):
@@ -238,13 +239,7 @@ class ProductionService:
             node["data"].update({"title": "成片设置", "production_settings": settings})
             node["hidden"] = True
             nodes.append(node)
-            # Removing a frame leaves its previously grouped children usable on the canvas.
-            for node in nodes:
-                if node.get("parentId") in removed:
-                    parent = original[node["parentId"]]
-                    node["position"] = {axis: node["position"][axis] + parent["position"][axis] for axis in ("x", "y")}
-                    node.pop("parentId", None)
-                    node.pop("extent", None)
+            reparent_children(nodes, removed)
             self.store.save_canvas(project_id, {**canvas, "nodes": nodes, "edges": [e for e in canvas["edges"] if e["source"] not in removed and e["target"] not in removed]})
             result = self.get(project_id)
             with self.store.tx():
@@ -421,7 +416,9 @@ class ProductionService:
             self._update(job["id"], progress=.05 + .7 * (index+1)/len(shots), message=f"已完成镜头 {index+1}/{len(shots)}。")
         listing = folder / "concat.txt"
         listing.write_text("\n".join("file '" + clip.name + "'" for clip in clips), encoding="utf-8")
-        command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i", str(listing)]
+        # These clips already start at zero. Rebasing on the first negative AAC
+        # priming packet shifts both streams and duplicates the first video frame.
+        command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-copyts", "-f", "concat", "-safe", "0", "-i", str(listing)]
         background = settings["background_audio_version_id"]
         if background:
             command.extend(["-stream_loop", "-1", "-i", self._version(background, "audio")["path"]])

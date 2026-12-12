@@ -109,10 +109,8 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
     async def lifespan(application: FastAPI):
         root, config_path = resolve_configuration(data_dir, config_file)
         store = Store(root, config_path)
-        recover_migration_state(store)
         application.state.store = store
         application.state.comfy = ComfyManager(config_path)
-        application.state.comfy.start_monitor()
         application.state.workflows = WorkflowService(store, application.state.comfy)
         application.state.generations = GenerationService(store, application.state.comfy, application.state.workflows)
         application.state.production = ProductionService(store)
@@ -122,13 +120,17 @@ def create_app(data_dir: str | Path | None = None, config_file: str | Path | Non
         application.state.migration_thread = None
         worker = PreviewWorker(store)
         application.state.worker = worker
+        application.state.share = ShareService(store)
+        application.state.setup = SetupService(store, application.state.comfy, application.state.share)
+        application.state.updates = UpdateChecker()
+        # Finish schema and built-in workflow setup before restoring the write
+        # barrier. No worker or HTTP request may run until recovery is complete.
+        recover_migration_state(store)
+        application.state.comfy.start_monitor()
         worker.start()
         application.state.generations.start()
         application.state.production.start()
         application.state.orchestration.start()
-        application.state.share = ShareService(store)
-        application.state.setup = SetupService(store, application.state.comfy, application.state.share)
-        application.state.updates = UpdateChecker()
         try:
             yield
         finally:

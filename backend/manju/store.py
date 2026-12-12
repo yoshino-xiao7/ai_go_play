@@ -38,6 +38,25 @@ class DomainError(Exception):
         self.detail = {"message": message, "code": code, **extra}
 
 
+def reparent_children(nodes: list[dict], removed: dict[str, dict]) -> None:
+    """Keep surviving cards in place when one or more enclosing frames disappear."""
+    for node in nodes:
+        parent = node.get("parentId")
+        if parent not in removed:
+            continue
+        while parent in removed:
+            frame = removed[parent]
+            node["position"] = {axis: float(node["position"][axis]) + float(frame["position"][axis])
+                                for axis in ("x", "y")}
+            parent = frame.get("parentId")
+        if parent:
+            node["parentId"] = parent
+        else:
+            node.pop("parentId")
+        node.pop("extent", None)
+        node.pop("expandParent", None)
+
+
 class Store:
     def __init__(self, root: str | Path, config_file: str | Path):
         self.lock = threading.RLock()
@@ -740,10 +759,11 @@ class Store:
                               if clip.get("asset_version_id") in version_ids]
             if timeline_clips:
                 raise DomainError(409, "多轨剪辑仍在使用此素材，请先在时间线移除相关片段。", "timeline_referenced", clip_ids=timeline_clips)
-            removed = {node["id"] for node in canvas["nodes"] if self.node_version_ids(node, strict=False) & version_ids}
+            removed = {node["id"]: node for node in canvas["nodes"] if self.node_version_ids(node, strict=False) & version_ids}
             if removed and not remove_nodes:
                 raise DomainError(409, "画布仍使用此资产，可同时移除相关卡片。", "asset_in_canvas", node_ids=sorted(removed))
             nodes = [node for node in canvas["nodes"] if node["id"] not in removed]
+            reparent_children(nodes, removed)
             edges = [edge for edge in canvas["edges"] if edge["source"] not in removed and edge["target"] not in removed]
             revision = canvas["revision"] + 1
             self.conn.execute("UPDATE canvases SET nodes=?,edges=? WHERE project_id=?", (encode(nodes), encode(edges), project_id))

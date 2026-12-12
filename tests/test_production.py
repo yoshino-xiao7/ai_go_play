@@ -77,6 +77,35 @@ def test_order_fixed_versions_conflict_and_portable_archive(production, material
         target.close()
 
 
+@pytest.mark.parametrize("remove_by", ["unlink", "shots"])
+def test_removing_nested_shot_frames_keeps_children_and_positions(production, materials, remove_by):
+    store = production.store
+    pid = store.create_project("嵌套分镜")["id"]
+    production.save(pid, {"revision": 0, "shots": [
+        {"id": name, "audio_version_id": materials["audio"]} for name in ("first", "second")
+    ]})
+    canvas = store.canvas(pid)
+    canvas["nodes"].insert(0, {"id": "outer", "type": "group", "position": {"x": 100, "y": 200}, "data": {}})
+    shots = {n["id"]: n for n in canvas["nodes"]}
+    shots["first"].update(parentId="outer", position={"x": 30, "y": 50})
+    shots["second"].update(parentId="first", position={"x": 10, "y": -5})
+    canvas["nodes"].append({"id": "note", "type": "text", "position": {"x": 1, "y": 2},
+                            "parentId": "second", "extent": "parent", "expandParent": True,
+                            "data": {"text": "保留"}})
+    saved = store.save_canvas(pid, canvas)
+    if remove_by == "unlink":
+        store.unlink_asset(pid, store.version(materials["audio"])["asset_id"], remove_nodes=True)
+    else:
+        production.save(pid, {"revision": saved["revision"], "shots": []})
+    current = store.canvas(pid)
+    note = next(n for n in current["nodes"] if n["id"] == "note")
+    assert note.get("parentId") == "outer" and note["position"] == {"x": 41, "y": 47}
+    assert "extent" not in note and "expandParent" not in note
+    store.save_canvas(pid, current)
+    imported = import_project(store, export_project(store, pid))
+    assert note in store.canvas(imported["id"])["nodes"]
+
+
 def test_real_render_mix_subtitles_duration_and_idempotent_delivery(production, materials):
     pid, saved, _ = save_shots(production, materials)
     payload = {"request_id": "render-first", "revision": saved["revision"], "burn_subtitles": True, "name": "雨夜来信 · 完整测试"}
@@ -93,6 +122,11 @@ def test_real_render_mix_subtitles_duration_and_idempotent_delivery(production, 
     assert abs(version["duration"] - 2) < .1
     streams = json.loads(run_process([find_binary("ffprobe"), "-v", "error", "-show_streams", "-of", "json", version["path"]]).stdout)["streams"]
     assert {s["codec_type"] for s in streams} == {"audio", "video"}
+    # Both one-second shots must keep all 24 frames, including the cut frame.
+    pixels = run_process([find_binary("ffmpeg"), "-v", "error", "-i", version["path"],
+                          "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"]).stdout
+    assert len(pixels) == 48 * 3
+    assert min(pixels[:24 * 3:3]) > 180 and min(pixels[24 * 3 + 2::3]) > 180
     canvas = production.store.canvas(pid)
     assert next(n for n in canvas["nodes"] if n["id"] == "source")["position"]["x"] == 999
     assert sum(n["id"] == result["output_node_id"] for n in canvas["nodes"]) == 1

@@ -71,6 +71,29 @@ def test_true_layer_composite_and_concurrent_audio_mix(timeline,materials):
     assert timeline.get(pid)['renders'][0]['id']==job['id']
 
 
+@pytest.mark.parametrize("fps,cut", [(24, 5), (50, 29)])
+def test_single_frame_between_adjacent_cuts(timeline, materials, fps, cut):
+    pid = timeline.store.create_project("连续剪辑")["id"]
+    segments = [("red", 0, cut), ("blue", cut, 1), ("red", cut + 1, 3)]
+    timeline.save(pid, {
+        "revision": 0, "settings": {"width": 160, "height": 96, "fps": fps},
+        "tracks": [{"id": "v", "type": "video"}],
+        "clips": [{"id": str(start), "track_id": "v", "start": start / fps, "duration": length / fps,
+                   "asset_version_id": materials[color], "volume": 0} for color, start, length in segments],
+    })
+    job = timeline.render(pid, {})
+    timeline.production.tick()
+    result = timeline.production.get_render(job["id"])
+    assert result["status"] == "succeeded", result["error"]
+    path = timeline.store.version(result["output_version_id"])["path"]
+    raw = run_process([find_binary("ffmpeg"), "-v", "error", "-i", path, "-vf", "scale=1:1",
+                       "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"]).stdout
+    assert len(raw) == 3 * (cut + 4)
+    for index in range(cut + 4):
+        red, green, blue = raw[index * 3:index * 3 + 3]
+        assert (blue if index == cut else red) > 200, (index, red, green, blue)
+
+
 def test_timeline_locked_cas_trim_and_media_reference_portability(timeline,materials,tmp_path):
     pid,saved,_=document(timeline,materials)
     saved['tracks'][0]['locked']=True

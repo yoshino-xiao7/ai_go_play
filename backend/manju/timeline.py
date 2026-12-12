@@ -367,13 +367,17 @@ def render_timeline_job(service, job):
                 if sw*sh>64_000_000:
                     raise DomainError(422,'视频图层缩放后过大，请降低缩放。','timeline_layer_large')
                 prepare=f'scale={width}:{height}:force_original_aspect_ratio=decrease,format=rgba,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,scale={sw}:{sh}'
-            filters=f'[{input_index}:v:0]{prepare},setsar=1,fps={fps},trim=duration={duration},setpts=PTS-STARTPTS,colorchannelmixer=aa={transform["opacity"]}'
+            # The fps filter sets a 1/fps time base. Keep both PTS and overlay
+            # bounds on that frame grid so rounding cannot drop a cut frame.
+            start_frame = round(start * fps)
+            frame_count = round(duration * fps)
+            filters=f'[{input_index}:v:0]{prepare},setsar=1,fps={fps},trim=end_frame={frame_count},setpts=PTS-STARTPTS,colorchannelmixer=aa={transform["opacity"]}'
             if clip['fade_in']:filters+=f',fade=t=in:st=0:d={clip["fade_in"]}:alpha=1'
             if clip['fade_out']:filters+=f',fade=t=out:st={duration-clip["fade_out"]}:d={clip["fade_out"]}:alpha=1'
-            filters+=f',setpts=PTS+{start}/TB[{label}]'
+            filters+=f',setpts=PTS+{start_frame}[{label}]'
             graph.append(filters)
             next_base=f'composite{index}'
-            graph.append(f'[{base}][{label}]overlay=x={transform["x"]}:y={transform["y"]}:eof_action=pass:repeatlast=0:enable=\'gte(t,{start})*lt(t,{start+duration})\':format=auto[{next_base}]')
+            graph.append(f'[{base}][{label}]overlay=x={transform["x"]}:y={transform["y"]}:eof_action=pass:repeatlast=0:enable=\'gte(n,{start_frame})*lt(n,{start_frame+frame_count})\':format=auto[{next_base}]')
             base=next_base
         if kind=='audio' or kind=='video' and clip['volume']>0 and version and version['mime'].startswith('video/'):
             streams=json.loads(run_process([ffprobe,'-v','error','-show_streams','-of','json',version['path']]).stdout)['streams']
