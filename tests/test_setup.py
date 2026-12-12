@@ -124,8 +124,17 @@ def test_cancel_import_removes_partial_and_keeps_source(tmp_path):
 def test_import_rejects_target_link_escape(tmp_path):
     root, outside = tmp_path / 'models', tmp_path / 'outside'
     root.mkdir(); outside.mkdir()
-    try: (root / 'vae').symlink_to(outside, target_is_directory=True)
-    except OSError: pytest.skip('symlink creation not permitted')
+    link = root / 'vae'
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError as error:
+        if getattr(error, 'winerror', None) != 1314:  # ERROR_PRIVILEGE_NOT_HELD
+            raise
+        # Directory junctions exercise the same resolved-target check on
+        # Windows accounts that cannot create symbolic links.
+        import _winapi
+        _winapi.CreateJunction(str(outside), str(link))
+    assert link.resolve() == outside.resolve()
     with pytest.raises(DomainError, match='外部'):
         import_files([model()], root, [], Job())
     assert not list(outside.iterdir())

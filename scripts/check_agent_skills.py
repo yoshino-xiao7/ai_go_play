@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
 
@@ -175,6 +176,22 @@ def _source_collection(package):
     }
 
 
+def _local_installations(root, tracked):
+    """Separate package-manager installs from the Git sources used by the packager."""
+    lock = root / 'skills-lock.json'
+    if not (root / '.git').exists() or not lock.is_file():
+        return set()
+    manifest = json.loads(lock.read_text(encoding='utf-8-sig'))
+    installed = manifest.get('skills') if isinstance(manifest, dict) else None
+    if not isinstance(installed, dict):
+        return set()
+    if tracked is None:
+        files = subprocess.check_output(['git', 'ls-files', '-z', '--', '.agents/skills'], cwd=root)
+        tracked = files.decode('utf-8').split('\0')
+    shipped = {name.split('/')[2] for name in tracked if name.startswith('.agents/skills/')}
+    return {name for name in installed if '/' not in name and name not in SKILLS and name not in shipped}
+
+
 def check(root=ROOT, tracked=None):
     """Return one summary per project skill, or ValueError when an entry or its sources fail.
 
@@ -184,13 +201,15 @@ def check(root=ROOT, tracked=None):
     """
     root = Path(root).resolve()
     directory = root / '.agents/skills'
+    tracked = {str(name).replace('\\', '/') for name in tracked} if tracked is not None else None
     discovered = {path.relative_to(directory).as_posix() for path in directory.rglob('SKILL.md')}
     expected = {name + '/SKILL.md' for name in SKILLS}
+    if discovered - expected:
+        discovered -= {name + '/SKILL.md' for name in _local_installations(root, tracked)}
     if discovered != expected:
         missing = sorted(expected - discovered)
         extra = sorted(discovered - expected)
         raise ValueError(f'Expected exactly eight project skill entrypoints; missing={missing}, extra={extra}')
-    tracked = {str(name).replace('\\', '/') for name in tracked} if tracked is not None else None
     summaries = []
     for name in SKILLS:
         package = directory / name

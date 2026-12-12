@@ -38,7 +38,16 @@ def distribution(tmp_path_factory):
     target = base / "新用户 工作目录" / "创作资料" / "独立解压 项目"
     packages = target / ".agents/skills"
     packages.parent.mkdir(parents=True)
-    shutil.copytree(SOURCE_SKILLS, packages, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if (ROOT / ".git").exists():
+        # Match package_release.py: a fresh distribution contains the indexed
+        # files, including any unexpected tracked skill, but no local installs.
+        files = subprocess.check_output(["git", "ls-files", "-z", "--", ".agents/skills"], cwd=ROOT)
+        for name in files.decode("utf-8").split("\0"):
+            if name:
+                (target / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, target / name)
+    else:
+        shutil.copytree(SOURCE_SKILLS, packages, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     (target / "scripts").mkdir()
     shutil.copyfile(ROOT / "scripts/check_agent_skills.py", target / "scripts/check_agent_skills.py")
     checker = runpy.run_path(str(target / "scripts/check_agent_skills.py"), run_name="_test_skill_checker")
@@ -144,6 +153,29 @@ def test_unexpected_extra_entrypoint_is_rejected(distribution):
     finally:
         entry.unlink()
         extra.rmdir()
+
+
+def test_only_untracked_local_installs_are_outside_the_distribution(distribution, tmp_path):
+    source, checker = distribution
+    root = tmp_path / "checkout"
+    shutil.copytree(source / ".agents", root / ".agents")
+    extra = root / ".agents/skills/local-install"
+    extra.mkdir()
+    (extra / "SKILL.md").write_text("Local dependency", encoding="utf-8")
+    lock = root / "skills-lock.json"
+    lock.write_text(json.dumps({"skills": {"local-install": {"source": "local"}}}), encoding="utf-8")
+    # An extracted package must still reject every unexpected entry.
+    with pytest.raises(ValueError, match="extra="):
+        checker["check"](root)
+    subprocess.run(["git", "init", "-q", "-b", "codex/skill-check"], cwd=root, check=True)
+    assert len(checker["check"](root)) == len(checker["SKILLS"])
+    lock.rename(root / "uninstalled.json")
+    with pytest.raises(ValueError, match="extra="):
+        checker["check"](root)
+    (root / "uninstalled.json").rename(lock)
+    subprocess.run(["git", "add", "--", ".agents/skills/local-install"], cwd=root, check=True)
+    with pytest.raises(ValueError, match="extra="):
+        checker["check"](root)
 
 
 def test_declared_skill_name_must_match_its_directory(distribution):
